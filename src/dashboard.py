@@ -377,6 +377,7 @@ class Dashboard:
         button(bar,t("Положение по умолчанию","Reset position"),self.reset_position)
         button(bar,t("Экспорт","Export"),self.export)
         button(bar,t("Импорт","Import"),self.import_config)
+        button(row(m),t("Проверить вкладку","Check tab"),self.check_tab)
 
     def use_profile(self,data):
         self.configure_app({**data,"network":self.cfg["network"]})
@@ -412,8 +413,14 @@ class Dashboard:
             ocr=label_lang+"   •   "+(", ".join(available) if installed else t("установите распознавание текста в Windows","install Windows OCR"))
         except Exception as exc:
             ocr=t("Компонент недоступен","Component unavailable")
+        from stash_scan import _load_manifest
+        manifest=_load_manifest() or {}
+        icons=str(len(manifest.get("items",{})))
+        if manifest.get("missing"):
+            icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
         for title,text in [("Orb Price Vision","1.2.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
+                           (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:
             line=row(box,padx=15,pady=7)
             label(line,title,10,SOFT,side="left").config(width=22)

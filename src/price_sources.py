@@ -4,12 +4,14 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import ssl
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 import storage
 from dataclasses import asdict
@@ -32,6 +34,18 @@ def pause(headers):
             delay=120
     retry_until=max(retry_until,time.time()+delay)
     return delay
+
+
+@cache
+def tls_context():
+    """Normal certificate checks, minus expired CAs from the Windows store.
+
+    An expired copy of a root (ISRG Root X2, 2025) can shadow the valid
+    one the server sends, so OpenSSL rejects a good certificate."""
+    context=ssl.create_default_context()
+    valid=[der for der,info in zip(context.get_ca_certs(True),context.get_ca_certs())
+           if ssl.cert_time_to_seconds(info["notAfter"])>time.time()]
+    return ssl.create_default_context(cadata=b"".join(valid)) if valid else context
 
 
 class RateLimited(Exception):
@@ -58,7 +72,7 @@ def _http_json(url: str,
     data = None
     req = urllib.request.Request(url, data=data, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=tls_context()) as resp:
             return json.loads(resp.read().decode("utf-8")), dict(resp.headers)
     except urllib.error.HTTPError as e:
         if e.code == 304:

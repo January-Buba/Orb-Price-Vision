@@ -38,6 +38,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import re
 import threading
 import time
@@ -46,7 +47,7 @@ import urllib.request
 from pathlib import Path
 
 from price_sources import (EXCHANGE_CATEGORIES, UNIQUE_CATEGORIES,
-                           USER_AGENT, _http_json)
+                           USER_AGENT, _http_json, tls_context)
 
 from storage import HOME as APP_DIR
 ICONS_DIR = APP_DIR / "icons"
@@ -102,7 +103,8 @@ UNIQUE_MULTI_MATCH_MARGIN = 0.14
 # with margin only 0.17, so it stays rejected.
 UNIQUE_FLASK_MATCH_THRESHOLD = 0.50
 UNIQUE_FLASK_MATCH_MARGIN = 0.28
-MANIFEST_VERSION = 6    # v6: force Forgemarks re-fetch (v5 partial)
+MANIFEST_VERSION = 7    # v7: re-fetch uniques lost to a TLS failure
+PARTIAL_TTL_SECONDS = 3600  # retry an incomplete icon set this often
 # Offset-refined matches (searching nearby positions for a better
 # alignment) can overfit — cut skill gems matched runes at 0.73-0.78
 # this way — so refined matches must clear a higher bar.
@@ -172,7 +174,8 @@ def _manifest_fresh(manifest: dict | None, league: str) -> bool:
         return False
     if manifest.get("version", 1) < MANIFEST_VERSION:
         return False  # new version adds categories; re-fetch list once
-    if time.time() - manifest.get("fetched_at", 0) > ICON_TTL_SECONDS:
+    ttl = PARTIAL_TTL_SECONDS if manifest.get("missing") else ICON_TTL_SECONDS
+    if time.time() - manifest.get("fetched_at", 0) > ttl:
         return False
     items = manifest.get("items", {})
     if len(items) < 100:  # clearly incomplete download
@@ -253,16 +256,20 @@ def _ensure_icons(league: str, progress=None, stop=None) -> dict:
         return kind, cat, data
 
     wanted: dict[str, dict] = {}
+    failed: list[str] = []
+    first_error = None
     seen_icons: set[tuple[str, str]] = set()
     jobs = ([("exchange", c) for c in EXCHANGE_CATEGORIES]
             + [("stash", c) for c in UNIQUE_CATEGORIES])
     with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = [pool.submit(fetch_overview, kind, cat)
-                   for kind, cat in jobs]
+        futures = {pool.submit(fetch_overview, kind, cat): cat
+                   for kind, cat in jobs}
         for fut in as_completed(futures):
             try:
                 kind, cat, data = fut.result(timeout=20)
-            except Exception:  # noqa: BLE001 - skip a category, keep rest
+            except Exception as e:  # noqa: BLE001 - skip a category, keep rest
+                failed.append(futures[fut])
+                first_error = first_error or e
                 continue
             if kind == "exchange":
                 lines = [{"name": i.get("name"), "icon": i.get("image")}
@@ -289,6 +296,11 @@ def _ensure_icons(league: str, progress=None, stop=None) -> dict:
                 wanted[key] = {"url": image, "category": cat,
                                "name": name, "w": w, "h": h,
                                "base": line.get("baseType", "")}
+    if failed and manifest and manifest.get("league") == league:
+        # Keep what an earlier run already knows about those categories.
+        for key, meta in manifest.get("items", {}).items():
+            if meta.get("category") in failed:
+                wanted.setdefault(key, {k: v for k, v in meta.items() if k != "file"})
     if len(wanted) < 100:
         raise StashScanUnavailable(
             "Could not fetch the icon list from poe.ninja "
@@ -321,7 +333,7 @@ def _ensure_icons(league: str, progress=None, stop=None) -> dict:
         req = urllib.request.Request(entry["url"],
                                      headers={"User-Agent": USER_AGENT})
         try:
-            with urllib.request.urlopen(req,timeout=10) as resp:
+            with urllib.request.urlopen(req,timeout=10,context=tls_context()) as resp:
                 content=resp.read(2097153)
                 if len(content)>2097152 or not content:
                     raise ValueError("Invalid icon size")
@@ -347,8 +359,8 @@ def _ensure_icons(league: str, progress=None, stop=None) -> dict:
             try:
                 key, entry = fut.result()
                 items[key] = entry
-            except Exception:  # noqa: BLE001 - one bad icon shouldn't kill all
-                pass
+            except Exception as e:  # noqa: BLE001 - one bad icon shouldn't kill all
+                first_error = first_error or e
             # Panel feedback at least every ~0.5s while downloading.
             if progress and (done == total
                              or time.time() - last_progress > 0.5):
@@ -356,8 +368,12 @@ def _ensure_icons(league: str, progress=None, stop=None) -> dict:
                 progress(done, total, "")
     if len(items) < 100:
         raise StashScanUnavailable("Icon download incomplete. Please retry.")
+    missing = total - len(items) + len(failed)
+    if missing:
+        logging.warning("Icons incomplete: %d of %d loaded, failed categories %s, first error: %r",
+                        len(items), total, failed, first_error)
     manifest = {"league": league, "fetched_at": time.time(),
-                "version": MANIFEST_VERSION, "items": items}
+                "version": MANIFEST_VERSION, "missing": missing, "items": items}
     import storage
     storage.write(MANIFEST_PATH,manifest)
     return manifest
@@ -3050,6 +3066,12 @@ def _navy_integral(img):
     return ii, mask.shape
 
 
+def stash_region_right(width, height):
+    """Right edge of the default stash search region, px."""
+    return max(int(width * 0.262),
+               min(int(width * 0.52), int(height * 0.63)))
+
+
 def detect_slots(img, region=(0.0, 0.105, 0.262, 0.86),
                  geometry=None,
                  include_unsnapped: bool = False
@@ -3099,7 +3121,7 @@ def detect_slots(img, region=(0.0, 0.105, 0.262, 0.86),
             # panel can never enter the stash region. Region
             # bottom 0.86 (was 0.72): tall special-tab pages
             # (unique collection) run below 0.72 of height.
-            x1 = max(x1, min(int(width * 0.52), int(height * 0.63)))
+            x1 = max(x1, stash_region_right(width, height))
         # Crop BEFORE the navy test — full-frame int16 math wasted.
         a = np.asarray(img.crop((x0, y0, x1, y1)))
         # Occupied slot background: navy, or dark red (reward
@@ -3327,7 +3349,7 @@ def _name_categories(template_meta):
 
 def _refine_unmatched(img, rects, names, matrix, coarse, taken,
                       allowed=None, template_meta=None,
-                      coarse_step=None):
+                      coarse_step=None, reach=24):
     """Offset-search alignment for unmatched occupied slots.
 
     Some tabs' detected slots sit ~15px off the real slot (merged
@@ -3335,6 +3357,7 @@ def _refine_unmatched(img, rects, names, matrix, coarse, taken,
     1/67 matched aligned-as-detected, 27+ after offset search).
     For each unmatched slot, try offsets in a +-24px grid, rank by
     coarse score (batched, exact 16x16), full-match the best offsets
+    (reach: largest offset at 1440p; small when the grid is exact)
     (batched across rects). Refined matches must clear
     REFINED_THRESHOLD (offset search overfits: cut skill gems
     matched runes at 0.73-0.78) and must not land on a slot already
@@ -3345,7 +3368,7 @@ def _refine_unmatched(img, rects, names, matrix, coarse, taken,
     if coarse is None or not rects:
         return {}
     scale = img.size[1] / _REF_H
-    radius = int(round(24 * scale))
+    radius = int(round(reach * scale))
     # Finer step than the original 6*scale: Essence-tab slots land up
     # to ~12px off at half resolution and essence icons are small/
     # spiky, so coarse offsets scored 0.3-0.6 where the true offset
@@ -3462,6 +3485,8 @@ def _refine_unmatched(img, rects, names, matrix, coarse, taken,
             for fy in offs:
                 for fx in offs:
                     off = (dx + fx, dy + fy)
+                    if reach < 24 and max(map(abs, off)) > radius:
+                        continue
                     if off not in seen:
                         seen.add(off)
                         expanded.append(off)
@@ -3561,7 +3586,7 @@ def _scan_cells(cell_imgs, names, matrix, price_lookup,
                 img=None, rects=None, template_meta=None,
                 sweeps: bool = True, skip_rects=None,
                 tried_rects=None, timing=None,
-                reward: bool = False) -> dict:
+                reward: bool = False, reach=24) -> dict:
     """Shared scan core: batch-match occupied cells, batch-OCR counts.
 
     progress(stage_text) is called before each stage so the panel
@@ -3698,7 +3723,8 @@ def _scan_cells(cell_imgs, names, matrix, price_lookup,
             refined = _refine_unmatched(
                 img, [occupied[i][1] for i in unmatched_idx],
                 names, matrix, coarse, taken,
-                allowed=single_allowed, template_meta=template_meta)
+                allowed=single_allowed, template_meta=template_meta,
+                reach=reach)
             for local_idx, (rect, cell, hit) in refined.items():
                 i = unmatched_idx[local_idx]
                 occupied[i] = (cell, rect)
@@ -4340,7 +4366,7 @@ def scan_slots(img, slots, names, matrix, price_lookup,
                ocr_counts: bool = True, coarse=None, progress=None,
                template_meta=None, sweeps: bool = True,
                skip_rects=None, tried_rects=None, timing=None,
-               reward: bool = False) -> dict:
+               reward: bool = False, reach=24) -> dict:
     """Match detected slot rectangles; same result shape as scan_stash.
 
     Slot rects are clamped to the image and degenerate ones skipped —
@@ -4359,7 +4385,7 @@ def scan_slots(img, slots, names, matrix, price_lookup,
                        ocr_counts, coarse, progress, img=img, rects=rects,
                        template_meta=template_meta, sweeps=sweeps,
                        skip_rects=skip_rects, tried_rects=tried_rects,
-                       timing=timing, reward=reward)
+                       timing=timing, reward=reward, reach=reach)
 
 
 def _rect_overlap(a, b) -> float:
@@ -4732,16 +4758,24 @@ def detect_inventory_slots(img) -> list[tuple[int, int, int, int]]:
             for r in range(5) for c in range(12)]
 
 
+def occupied_slots(img, slots):
+    """The slots holding an item, same test the scan itself uses."""
+    return [(x, y, w, h) for x, y, w, h in slots
+            if _cell_occupied(img.crop((x, y, x + w, y + h)))]
+
+
 def scan_inventory(img, names, matrix, price_lookup, coarse=None,
                    progress=None, template_meta=None) -> dict | None:
-    """Scan the inventory grid; fixed 12x5 cells, generic fallback."""
+    """Scan the inventory grid; generic cells only if no grid is found."""
     slots = detect_inventory_slots(img)
     if slots:
+        # Exact cells: a larger shift straddles neighbours and matched
+        # a piece of rare boots to Mirror of Kalandra (0.71).
         result = scan_slots(img, slots, names, matrix, price_lookup,
                             coarse=coarse, progress=progress,
-                            template_meta=template_meta)
-        if result["occupied_cells"] >= 3:
-            return result
+                            template_meta=template_meta, reach=8)
+        # The grid lines were confirmed: loose cells would only be shifted.
+        return result if result["occupied_cells"] else None
     slots = detect_slots(img, INVENTORY_REGION, INVENTORY_GEOMETRY)
     if not slots:
         return None

@@ -1,7 +1,12 @@
 """Panel geometry and price matching on one captured frame."""
 import numpy as np
 from PIL import Image
+import screen_scan as sc
 import stash_scan as s
+
+TITLES={"stash":("STASH","ТАЙНИК"),"inventory":("INVENTORY","ИНВЕНТАРЬ")}
+# The Russian OCR engine mixes Latin and Cyrillic letters that look the same.
+_LOOKALIKES=str.maketrans("АВЕКМНОРСТХ","ABEKMHOPCTX")
 
 
 def _axis(profile, start, pitch, count):
@@ -23,6 +28,51 @@ def _axis(profile, start, pitch, count):
     good=scores[i,j]>9
     step,origin=np.polyfit(np.arange(1,count)[good],(peaks+offsets[raw.argmax(1)])[good],1)
     return origin,step
+
+
+def title_boxes(size):
+    """Header plates of the left (stash) and right (inventory) panels, px."""
+    w,h=size
+    # Panels scale with height and are flush with the screen edges.
+    return {name:(round(cx-.12*h),round(.043*h),round(cx+.12*h),round(.087*h))
+            for name,cx in (("stash",.309*h),("inventory",w-.309*h))}
+
+
+def title_matches(name,text):
+    def plain(value):
+        return "".join(ch for ch in value.upper().translate(_LOOKALIKES) if ch.isalpha())
+    # Compare word by word, "Guild Stash" is a stash too.
+    return any(sc._edit_distance(plain(word),plain(title))<=len(title)//5
+               for word in text.split() for title in TITLES[name])
+
+
+def window_titles(img):
+    """Read both header plates: {"stash": (text, known), "inventory": ...}.
+
+    known: True = this title, False = no such title, None = a gold plate
+    is there but could not be read, so the grids have to decide."""
+    if not hasattr(img,"crop"):
+        return {name:("",False) for name in TITLES}
+    found={}
+    for name,box in title_boxes(img.size).items():
+        crop=img.crop(box)
+        text,known="",False
+        try:
+            # One size can come back empty on a clean title, so try a second.
+            for height in (100,80):
+                gray=crop.convert("L").resize((round(crop.width*height/crop.height),height),Image.Resampling.LANCZOS)
+                text=" ".join(sc.ocr_image(gray.convert("RGB"))) or text
+                known=title_matches(name,text)
+                if known:
+                    break
+        except Exception as e:  # noqa: BLE001 - no OCR: the grids decide
+            print(f"[title] {name} header OCR failed: {e!r}")
+        if not known and sum(ch.isalpha() for ch in text)<4:
+            r,g,b=np.asarray(crop,dtype=np.int16)[:,:,:3].transpose(2,0,1)
+            if ((r>175)&(g>133)&(g>b+24)).mean()>.15:
+                known=None
+        found[name]=(text,known)
+    return found
 
 
 def ritual_grid(img):
