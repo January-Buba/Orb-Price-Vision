@@ -4,7 +4,7 @@ from pathlib import Path
 import storage
 from overlay import DEFAULT_CONFIG, CONFIG_PATH, sanitize_hotkeys
 
-DEFAULT_CONFIG.update(network=False,ocr_lang="auto",live_scan=True)
+DEFAULT_CONFIG.update(network=False,ocr_lang="auto",live_scan=True,short_chaos="C",short_exalted="Ex",short_divine="Div")
 PROFILES = storage.HOME / "profiles.json"
 
 
@@ -18,6 +18,8 @@ def clean(data):
             cfg[k] = value
     for k in ("league", "profile"):
         cfg[k] = cfg[k].strip()[:64] or DEFAULT_CONFIG[k]
+    for k in ("short_chaos","short_exalted","short_divine"):
+        cfg[k] = "".join(cfg[k].split())[:8] or DEFAULT_CONFIG[k]
     if cfg["ocr_lang"] not in ("auto","ru","en"):
         cfg["ocr_lang"]="auto"
     if cfg["lang"] not in ("ru", "en"):

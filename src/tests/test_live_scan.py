@@ -62,3 +62,42 @@ def test_render_identity_ignores_classifier_noise_but_tracks_prices():
     assert key()==key(score=.89)
     assert key()!=key(total=1.6)
     assert key()!=key(rect=(20,30,30,40))
+
+
+def test_one_missed_frame_does_not_blink():
+    slot=lambda name,y:dict(name=name,count=1,total=1.,rect=(0,y,50,50))
+    window=lambda *slots:("ritual",(0,0,50,50),list(slots),{})
+    omen,belt=slot("Omen",0),slot("Belt",50)
+    drawn=[]
+    view=SimpleNamespace(win=None,render=lambda app,area,r:drawn.append([m["name"] for m in r[2]]),hide=lambda:drawn.append(None))
+    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"live_scan":True},ninja=SimpleNamespace(_cache=True),
+                        labels=SimpleNamespace(win=None,hide=lambda:None),_scanning=True,_stash_scanning=False,_busy=False)
+    scan=live.LiveScan(app)
+    scan.view=view
+    area=(1,0,0,1920,1080)
+    def frame(result):
+        scan.pending.put((scan.epoch,result))
+        scan.tick()
+    with patch.object(live,"game_rect",return_value=area):
+        scan.tick()
+        both=window(omen,belt)
+        for result in (both,window(belt),window(omen,belt),window(belt)):
+            frame(result)
+        assert drawn==[["Omen","Belt"]]
+        frame(window(belt))  # gone twice in a row: really taken
+        assert drawn[1:]==[["Belt"]]
+        frame(window(slot("Other",0)))  # a reroll shows at once
+        frame(None)
+        assert drawn[2:]==[["Other"],None]
+
+
+def test_own_labels_are_hidden_only_for_the_grab():
+    calls=[]
+    with patch.object(live.desktop.u,"SetWindowDisplayAffinity",side_effect=lambda h,v:calls.append((h,v))):
+        try:
+            with live.desktop.hidden_from_capture([5]):
+                assert calls==[(5,0x11)]
+                raise OSError
+        except OSError:
+            pass
+    assert calls==[(5,0x11),(5,0)]

@@ -345,8 +345,14 @@ class Dashboard:
         ocr_lang.current(["auto","ru","en"].index(c["ocr_lang"]))
         ocr_lang.pack(side="left")
         label(m,t("Для нового профиля введите имя и сохраните. Выбор из списка сразу загрузит профиль.","Enter a new name to save a profile. Selecting a saved name loads it immediately."),9,SOFT)
-        options=row(m,PANEL,pady=12)
         variables={}
+        short=row(m,pady=(8,0))
+        label(short,t("Сокращения в ценах","Price abbreviations"),side="left")
+        for k,title in (("short_chaos",t("Хаос","Chaos")),("short_exalted",t("Возв.","Exalted")),("short_divine",t("Бож.","Divine"))):
+            label(short,title,10,SOFT,side="left",padx=(12,6))
+            variables[k]=tk.StringVar(value=c[k])
+            field(short,variables[k],6)
+        options=row(m,PANEL,pady=12)
         for i,(k,title) in enumerate([
             ("live_scan",t("Автоскан раз в 1,5 с","Auto-scan every 1.5 s")),
             ("compact",t("Компактная панель","Compact panel")),("locked",t("Закрепить панель","Lock panel")),
@@ -377,7 +383,6 @@ class Dashboard:
         button(bar,t("Положение по умолчанию","Reset position"),self.reset_position)
         button(bar,t("Экспорт","Export"),self.export)
         button(bar,t("Импорт","Import"),self.import_config)
-        button(row(m),t("Проверить вкладку","Check tab"),self.check_tab)
 
     def use_profile(self,data):
         self.configure_app({**data,"network":self.cfg["network"]})
@@ -433,6 +438,7 @@ class Dashboard:
         bar=row(self.main)
         button(bar,t("Папка данных","Data folder"),lambda:os.startfile(storage.HOME))
         button(bar,t("Проверить оверлей","Test overlay"),self.loot_panel)
+        button(row(self.main),t("Проверить вкладку","Check tab"),self.check_tab)
 
     def estimate(self,name):
         from tkinter import simpledialog
@@ -458,7 +464,7 @@ class Dashboard:
         if not values:
             return
         try:
-            median,low=compare(values,self.ninja._cache.rates if self.ninja._cache else {})
+            median,low=compare(values,self.ninja._cache.rates if self.ninja._cache else {},self.units())
         except ValueError as exc:
             messagebox.showerror(self.tr("Торговля","Trade"),self.local(str(exc)),parent=self.win)
             return

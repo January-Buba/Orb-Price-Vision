@@ -1,10 +1,12 @@
 """Debug view: shows what the Ctrl+F window detection saw on one frame."""
 from PIL import ImageDraw
 from panels import title_boxes
+from stash_layouts import TITLES
 from stash_scan import occupied_slots, stash_region_right
 
 STASH="#ffc84a"
 INVENTORY="#50dcff"
+LAYOUT="#7CFC5A"
 
 
 def annotate(img,probe):
@@ -24,8 +26,14 @@ def annotate(img,probe):
         return out
     w,h=img.size
     box((0,int(h*.105),stash_region_right(w,h),int(h*.86)-int(h*.105)),STASH,line)
-    for rect in probe["stash_slots"]:
-        box(rect,STASH,line*2)
+    if probe.get("layout"):
+        for rect,_ in probe["layout"][1]:
+            box(rect,LAYOUT,1)
+        for rect in probe["owned"]:
+            box(rect,LAYOUT,line*2)
+    else:
+        for rect in probe["stash_slots"]:
+            box(rect,STASH,line*2)
     for rect in probe["inv_grid"]:
         box(rect,INVENTORY,1)
     for rect in occupied_slots(img,probe["inv_grid"]):
@@ -44,7 +52,10 @@ def report(img,probe,t):
         text,known=probe["titles"][name]
         return (f"«{text}»" if text else t("не прочитан","not read"))+("" if known or not text else t(" — не распознан"," — not recognised"))
     yes=lambda v:t("да","yes") if v else t("нет","no")
-    return title,"\n".join([
+    layout=probe.get("layout")
+    return title,"\n".join(([
+        t("Раскладка вкладки (зелёная): ","Tab layout (green): ")+t(*TITLES[layout[0]]),
+        t("Подтверждено предметов по местам: ","Items confirmed by place: ")+str(len(probe["owned"]))] if layout else [])+[
         t("Определено по: ","Decided by: ")+(t("заголовку окна","window title") if probe["titled"] else t("ячейкам, заголовки не распознаны","cells, no title recognised")),
         t("Заголовок слева: ","Left title: ")+header("stash"),
         t("Заголовок справа: ","Right title: ")+header("inventory"),

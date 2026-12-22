@@ -1806,7 +1806,7 @@ class Overlay:
             self._pending_scan_results.append(
                 (specs, unrecognized, totals, panel_title, panel_body))
             return
-        if self.cfg.get("lang")=="ru":
+        if hasattr(self,"local"):
             def localized(rows):
                 return [(x,y,self.local(text),*rest) for x,y,text,*rest in rows]
             specs,totals=localized(specs),localized(totals)
@@ -2567,11 +2567,18 @@ class Overlay:
                             "manual grid")
                 slots = stash_slots if stash_slots is not None \
                     else detect_slots(img)
-                result = scan_slots(img, slots, names, matrix,
-                                    ninja.lookup, coarse=coarse,
-                                    progress=stage,
-                                    template_meta=metas) if slots else None
+                import stash_layouts
                 from panels import fragment_prices
+                layout = stash_layouts.find(img, names, matrix)
+                if layout:
+                    result = stash_layouts.scan(
+                        img, layout, slots, names, matrix, ninja.lookup,
+                        coarse=coarse, progress=stage, template_meta=metas)
+                else:
+                    result = scan_slots(img, slots, names, matrix,
+                                        ninja.lookup, coarse=coarse,
+                                        progress=stage,
+                                        template_meta=metas) if slots else None
                 result=fragment_prices(img,result,names,matrix,metas,ninja.lookup)
                 return result, f"{len(slots)} slots detected"
 

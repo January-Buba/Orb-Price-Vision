@@ -50,6 +50,16 @@ def test_ritual_report_and_box():
     assert tab_check.report(frame,result,lambda ru,en:en)[0]=="Ritual Favours"
 
 
+def test_layout_is_drawn_and_named():
+    rect=(100,300,72,72)
+    result={"mode":"stash","titled":True,"titles":titles(stash=True),"stash_slots":[],"inv_grid":[],
+            "printed":None,"layout":("fragments",[(rect,"Breach Splinter")]),"owned":[rect]}
+    frame=Image.new("RGB",(2560,1440))
+    assert tab_check.annotate(frame,result).getpixel((100,330))==(0x7C,0xFC,0x5A)
+    text=tab_check.report(frame,result,lambda ru,en:en)[1]
+    assert "Fragment" in text and "confirmed by place: 1" in text
+
+
 def test_title_words():
     for text in ("STASH","STA.SH","TASH","ЅTASH","ТАЙНИК","TAЙHИK","Guild Stash","Тайник гильдии"):
         assert panels.title_matches("stash",text),text

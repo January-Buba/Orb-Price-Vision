@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import ctypes as c
 from ctypes import wintypes as w
 import sys
@@ -5,6 +6,26 @@ import winreg
 
 u = c.WinDLL("user32", use_last_error=True)
 run_key = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+u.SetWindowDisplayAffinity.argtypes = [w.HWND, w.DWORD]
+
+
+@contextmanager
+def hidden_from_capture(handles):
+    """Keep our own windows out of one screen grab; they stay visible to the player.
+
+    Only for the moment of the grab, so screenshots and recordings still show
+    the prices. Needs Windows 10 2004+; older versions capture them as before."""
+    try:
+        for hwnd in handles:
+            u.SetWindowDisplayAffinity(hwnd, 0x11)  # WDA_EXCLUDEFROMCAPTURE
+        if handles:
+            c.windll.dwmapi.DwmFlush()
+        yield
+    finally:
+        for hwnd in handles:
+            u.SetWindowDisplayAffinity(hwnd, 0)
 
 
 def game_window():
