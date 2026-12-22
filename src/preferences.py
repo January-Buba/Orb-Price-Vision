@@ -1,0 +1,56 @@
+import json
+import math
+from pathlib import Path
+import storage
+from overlay import DEFAULT_CONFIG, CONFIG_PATH, sanitize_hotkeys
+
+DEFAULT_CONFIG.update(network=False,ocr_lang="auto",live_scan=True)
+PROFILES = storage.HOME / "profiles.json"
+
+
+def clean(data):
+    if not isinstance(data, dict):
+        raise ValueError("JSON object required")
+    cfg = dict(DEFAULT_CONFIG)
+    for k, v in cfg.items():
+        value = data.get(k)
+        if type(value) is type(v):
+            cfg[k] = value
+    for k in ("league", "profile"):
+        cfg[k] = cfg[k].strip()[:64] or DEFAULT_CONFIG[k]
+    if cfg["ocr_lang"] not in ("auto","ru","en"):
+        cfg["ocr_lang"]="auto"
+    if cfg["lang"] not in ("ru", "en"):
+        cfg["lang"] = "ru"
+    if len(cfg["position"]) != 2 or not all(type(x) is int and abs(x)<100000 for x in cfg["position"]):
+        cfg["position"] = []
+    for k, lo, hi in (("opacity", .4, 1.), ("size", 8, 18), ("label_timeout_seconds", 0, 3600), ("ninja_ttl_seconds", 120, 300)):
+        val = cfg[k]
+        cfg[k] = max(lo, min(hi,val)) if math.isfinite(val) else DEFAULT_CONFIG[k]
+    grid = data.get("stash_grid")
+    if isinstance(grid,dict) and all(type(grid.get(k)) is int and 0<=grid[k]<=limit for k,limit in zip(("x","y","cell_size","cols","rows"),(16000,16000,512,32,32))) and min(grid["cell_size"],grid["cols"],grid["rows"])>0:
+        cfg["stash_grid"] = grid
+    cfg.update(sanitize_hotkeys(cfg)[0])
+    return cfg
+
+
+def load():
+    return clean(storage.read(CONFIG_PATH, {}))
+
+
+def save(cfg):
+    profiles = storage.read(PROFILES,{})
+    profiles[cfg["profile"]] = clean(cfg)
+    if CONFIG_PATH.exists():
+        storage.write(CONFIG_PATH.with_suffix(".bak"), load())
+    storage.write(PROFILES, profiles)
+    storage.write(CONFIG_PATH, clean(cfg))
+
+
+def imported(path, current):
+    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict) or not {"profile","league"} <= data.keys():
+        raise ValueError("Orb Price Vision JSON")
+    result = clean(data)
+    result["network"] = current["network"]
+    return result

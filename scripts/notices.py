@@ -1,0 +1,19 @@
+from importlib.metadata import distributions
+from pathlib import Path
+import sys
+import zipfile
+
+root=Path(__file__).resolve().parent.parent
+parts=["Orb Price Vision 1.2.0\nDerived from Exalt Eye v0.1-alpha. Modified UI, data, scanning and integrations.\n"+(root/"LICENSE").read_text(),
+       "Russian item name pairs from Kvan7/Exiled-Exchange-2 (a025aeb), additional names from PoE2DB. Orb of Annulment icon from assets.poe.ninja. Game data and artwork © Grinding Gear Games.\n"+(root/"assets/EE2-LICENSE.txt").read_text(),
+       (Path(sys.base_prefix)/"LICENSE.txt").read_text(encoding="utf-8")]
+for package in distributions():
+    name=package.metadata["Name"]
+    if name.lower().startswith(("winrt","pillow","keyboard","numpy","pyinstaller","typing_extensions","setuptools","packaging")):
+        parts.append(name+" "+package.version)
+        for f in package.files or []:
+            if f.name.lower().startswith(("license","copying","notice")):
+                parts.append(Path(package.locate_file(f)).read_text(encoding="utf-8",errors="replace"))
+for p in (Path(sys.base_prefix)/"tcl").glob("*/license.terms"):
+    parts.append(p.read_text(encoding="utf8",errors="replace"))
+(root/"NOTICES.txt").write_text("\n\n".join(parts),encoding="utf-8")

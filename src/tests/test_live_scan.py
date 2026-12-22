@@ -1,0 +1,64 @@
+"""Foreground gating and reward pricing without reading the desktop."""
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from PIL import Image,ImageDraw
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import live_scan as live
+
+
+def test_paper_count_and_position():
+    img=Image.new("RGB",(2560,1440),(36,30,26))
+    draw=ImageDraw.Draw(img)
+    for i in range(6):
+        draw.rectangle((110,250+i*63,770,301+i*63),fill=(191,175,145))
+    right,height,centers=layout=live.parchment(img)
+    assert len(centers)==6 and abs(right-770)<6
+    factor=round(90/height)
+    words=[("(2)",890,30,40,40),("Сфера превращения",300,30,420,40),
+           ("Сфера усиления (3)",300,30+63*factor,460,40)]
+    with patch.object(live.sc,"ocr_image_boxes",return_value=words):
+        items=live.rune_prices(img,layout,{"Orb of Transmutation":.25,"Orb of Augmentation":2})
+    assert [(m["count"],m["total"]) for m in items]==[(2,.5),(3,6)]
+
+
+def test_coordinates_and_order():
+    slots=[dict(rect=(20,50,100,200),total=1),dict(rect=(120,300,50,50),total=4)]
+    assert [code for code,_ in live.rewards(slots,(20,50,50,50))]==["C6","A1"]
+
+
+def test_inactive_or_outdated_never_captures():
+    app=SimpleNamespace(root=SimpleNamespace(after=lambda *args:1))
+    scan=live.LiveScan(app)
+    area=(1,0,0,1920,1080)
+    with patch.object(live.ImageGrab,"grab") as grab:
+        with patch.object(live,"game_rect",return_value=None):
+            scan.work(area,0,None)
+        with patch.object(live,"game_rect",return_value=area):
+            scan.pause()
+            scan.work(area,0,None)
+        grab.assert_not_called()
+
+
+def test_closed_panel_clears_and_same_frame_reuses_result():
+    img=Image.new("RGB",(1280,720),"black")
+    client=SimpleNamespace(_cache=SimpleNamespace(categories={}))
+    reader=live.Analyzer()
+    with patch.object(live,"parchment",return_value=(350,28,[60,92])), patch.object(live,"rune_prices",return_value=[{}]) as read:
+        client._cache.rates={}
+        first=reader.analyze(img,client)
+        assert first and first is reader.analyze(img,client)
+        assert read.call_count==1
+    assert reader.analyze(img,client) is None
+    assert reader.last is None
+
+
+
+def test_render_identity_ignores_classifier_noise_but_tracks_prices():
+    item=dict(name="Orb",count=2,total=1.5,rect=(10,20,30,40),score=.88)
+    def key(**changes):
+        return live.visual_key(("ritual",None,[dict(item,**changes)],{"exalted":300}))
+    assert key()==key(score=.89)
+    assert key()!=key(total=1.6)
+    assert key()!=key(rect=(20,30,30,40))

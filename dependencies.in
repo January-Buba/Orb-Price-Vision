@@ -1,0 +1,9 @@
+keyboard>=0.13.5
+Pillow>=10.0
+winrt-windows-media-ocr>=4!10.0.28000.3231; sys_platform == "win32"
+winrt-windows-graphics-imaging>=4!10.0.28000.3231; sys_platform == "win32"
+winrt-windows-storage-streams>=4!10.0.28000.3231; sys_platform == "win32"
+winrt-windows-globalization>=4!10.0.28000.3231; sys_platform == "win32"
+numpy>=2.0
+pyinstaller==6.22.3
+pytest

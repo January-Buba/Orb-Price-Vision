@@ -1,0 +1,75 @@
+"""Russian display strings are aliases. All price and inventory keys stay canonical."""
+from pathlib import Path
+import re
+import sys
+import unicodedata
+from collections import defaultdict
+
+ASSETS=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parents[1]))/"assets"
+
+
+def fold(text):
+    return " ".join(unicodedata.normalize("NFKC",text).casefold().replace("ё","е")
+                    .replace("’","'").replace("‑","-").split())
+
+
+names={}
+reverse=defaultdict(set)
+for row in (ASSETS/"ru.tsv").read_text(encoding="utf-8").splitlines():
+    kind,en,ru=row.split("\t")
+    names[fold(en)]=ru
+    # Two English spellings differ between the client and the exchange.
+    key={"Brynabas":"Byrnabas","Splinter of Loratta":"Splinter of Lorrata"}.get(en,en)
+    reverse[kind,fold(ru)].add(key)
+
+
+def display(name):
+    if name.endswith(")") and " (" in name and fold(name) not in names:
+        prefix,base=name[:-1].rsplit(" (",1)
+        return prefix+" ("+names.get(fold(base),base)+")"
+    return names.get(fold(name),name)
+
+
+def canonical(name,kind="ITEM"):
+    hits=reverse.get((kind,fold(name)),())
+    return next(iter(hits)) if len(hits)==1 else name
+
+
+def matches(query,name):
+    return query in fold(name) or query in fold(display(name))
+
+
+HEADERS={"класс предметов":"Item Class","класс предмета":"Item Class","редкость":"Rarity",
+         "уровень предмета":"Item Level","качество":"Quality","гнезда":"Sockets",
+         "размер стопки":"Stack Size","уровень":"Level","требования":"Requirements",
+         "требуется":"Requires","броня":"Armour","уклонение":"Evasion Rating",
+         "энергетический щит":"Energy Shield","физический урон":"Physical Damage",
+         "урон от стихий":"Elemental Damage","атак в секунду":"Attacks per Second",
+         "шанс критического удара":"Critical Hit Chance","дух":"Spirit","примечание":"Note",
+         "цена":"Price","дарует умение":"Grants Skill","шанс блока":"Block Chance",
+         "уровень путевого камня":"Waystone Tier"}
+RARITIES={"обычный":"Normal","волшебный":"Magic","редкий":"Rare","уникальный":"Unique",
+          "валюта":"Currency","камень":"Gem","задание":"Quest","гадальная карта":"Divination Card"}
+FLAGS={"осквернено":"Corrupted","дважды осквернено":"Corrupted","отражено":"Mirrored",
+       "расколотый предмет":"Fractured Item","неопознано":"Unidentified"}
+
+
+def normalize_clipboard(text):
+    result=[]
+    for raw in text.lstrip("\ufeff").splitlines():
+        line=raw.strip()
+        key,sep,val=line.partition(":")
+        field=HEADERS.get(fold(key))
+        if sep and field:
+            val=val.strip()
+            if field=="Rarity":
+                val=RARITIES.get(fold(val),val)
+            if field=="Stack Size":
+                val="".join(val.split())
+            line=field+": "+val
+        elif re.fullmatch(r"неопознано\s*\(ранг\s*\d+\)",fold(line)):
+            line="Unidentified"
+        else:
+            line=FLAGS.get(fold(line),line)
+        result.append(line)
+    return "\n".join(result)

@@ -1,0 +1,97 @@
+import ctypes as c
+from ctypes import wintypes as w
+import sys
+import winreg
+
+u = c.WinDLL("user32", use_last_error=True)
+run_key = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def game_window():
+    hwnd=u.FindWindowW("POEWindowClass","Path of Exile 2")
+    if not hwnd:
+        hwnd=u.FindWindowW(None,"Path of Exile 2")
+    return hwnd
+
+
+def game_active():
+    title = c.create_unicode_buffer(512)
+    u.GetWindowTextW(u.GetForegroundWindow(), title, len(title))
+    return title.value.strip().casefold() in ("path of exile 2", "path of exile 2 (vulkan)", "path of exile 2 (directx12)")
+
+
+def startup(enable=None):
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run_key, 0, winreg.KEY_READ if enable is None else winreg.KEY_SET_VALUE) as k:
+        if enable:
+            winreg.SetValueEx(k, "OrbPriceVision", 0, winreg.REG_SZ, f'"{sys.executable}"')
+        else:
+            try:
+                if enable is None:
+                    return winreg.QueryValueEx(k, "OrbPriceVision")[0] == f'"{sys.executable}"'
+                winreg.DeleteValue(k, "OrbPriceVision")
+            except FileNotFoundError:
+                return False
+
+
+class Monitor(c.Structure):
+    _fields_ = [('size', w.DWORD), ('rect', w.RECT), ('work', w.RECT), ('flags', w.DWORD)]
+
+
+def place(win, saved):
+    x, y = saved or (win.winfo_pointerx()+24, win.winfo_pointery()+24)
+    info = Monitor(c.sizeof(Monitor))
+    u.MonitorFromPoint.restype = w.HANDLE
+    handle = u.MonitorFromPoint(w.POINT(x,y), 2)
+    if u.GetMonitorInfoW(w.HANDLE(handle), c.byref(info)):
+        r = info.work
+        x = max(r.left, min(x, r.right-win.winfo_reqwidth()))
+        y = max(r.top, min(y, r.bottom-win.winfo_reqheight()))
+    win.geometry(f"+{x}+{y}")
+
+
+def transparent(win, enabled):
+    handle = u.GetParent(win.winfo_id())
+    style = u.GetWindowLongW(handle, -20) | 0x08000000  # WS_EX_NOACTIVATE
+    u.SetWindowLongW(handle, -20, (style | 0x80020) if enabled else (style & ~0x20))
+
+class Tray:
+    """One icon on the dashboard's Windows message thread."""
+    class Data(c.Structure):
+        _fields_ = [("size",w.DWORD),("window",w.HWND),("id",w.UINT),
+                    ("flags",w.UINT),("message",w.UINT),("icon",w.HICON),("tip",c.c_wchar*128)]
+
+    def __init__(self, win, icon, restore):
+        self.win=win
+        self.restore=restore
+        self.hwnd=w.HWND(u.GetParent(win.winfo_id()))
+        self.restart=u.RegisterWindowMessageW("TaskbarCreated")
+        self.proc=c.WINFUNCTYPE(c.c_ssize_t,w.HWND,w.UINT,c.c_size_t,c.c_ssize_t)(self.dispatch)
+        u.SetWindowLongPtrW.restype=c.c_void_p
+        u.CallWindowProcW.restype=c.c_ssize_t
+        self.previous=u.SetWindowLongPtrW(self.hwnd,-4,self.proc)
+        u.LoadImageW.restype=w.HICON
+        self.icon=u.LoadImageW(None,str(icon),1,32,32,0x10)
+        self.data=self.Data(c.sizeof(self.Data),self.hwnd,1,7,0x8145,self.icon,"Orb Price Vision")
+        if not self.previous or not self.send(0):
+            self.stop()
+            raise OSError("Tray unavailable")
+
+    def send(self, command):
+        return c.windll.shell32.Shell_NotifyIconW(command,c.byref(self.data))
+
+    def dispatch(self, hwnd, message, wp, lp):
+        if message==0x8145:
+            if lp in (0x202,0x205):
+                self.win.after_idle(self.restore)
+            return 0
+        if message==self.restart:
+            self.send(0)
+        return u.CallWindowProcW(c.c_void_p(self.previous),w.HWND(hwnd),message,c.c_size_t(wp),c.c_ssize_t(lp))
+
+    def stop(self):
+        self.send(2)
+        if self.previous:
+            u.SetWindowLongPtrW(self.hwnd,-4,c.c_void_p(self.previous))
+        if self.icon:
+            u.DestroyIcon(w.HICON(self.icon))
+

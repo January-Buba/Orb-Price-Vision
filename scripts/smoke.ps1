@@ -1,0 +1,17 @@
+param([string]$Executable = "dist/Portable/OrbPriceVision.exe")
+$ErrorActionPreference="Stop"
+$previous=$env:EXALT_VISION_HOME
+try {
+    $env:EXALT_VISION_HOME=Join-Path $PWD ("build/smoke "+[guid]::NewGuid())
+    $process=Start-Process -FilePath $Executable -ArgumentList "--smoke" -WindowStyle Hidden -PassThru
+    if (!$process.WaitForExit(60000)) {throw "Timeout"}
+    $report=Get-Content (Join-Path $env:EXALT_VISION_HOME "smoke.json") -Raw | ConvertFrom-Json
+    if (($process.ExitCode -ne 0) -or ($report.hotkeys -ne 13) -or ($report.views -ne 5) -or ($report.labels -ne 1) -or !$report.overlay -or $report.restored -ne "normal") {throw "Smoke failed"}
+    if (($report.ocr -match "^ru") -and !$report.recognized_ru) {throw "Russian OCR failed"}
+    if (($report.ocr -match "^en") -and !$report.recognized_en) {throw "English OCR failed"}
+    $report
+} finally {
+    $env:EXALT_VISION_HOME=$previous
+}
+
+
