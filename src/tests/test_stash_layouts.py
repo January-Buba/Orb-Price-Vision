@@ -73,6 +73,13 @@ def test_free_slot_uses_its_exact_place(monkeypatch):
     assert [(m["name"],m["rect"]) for m in result["slots"]]==[("Breachstone",(489,834,72,72))]
 
 
+def test_gap_between_known_places_is_not_an_item(monkeypatch):
+    monkeypatch.setattr(ss,"ocr_stack_counts",lambda cells,**_:[1]*len(cells))
+    img=tab_image("currency1",owned={"Chance Shard","Artificer's Shard"})
+    result=sl.scan(img,sl.find(img,NAMES,MATRIX),[(503,736,70,68)],NAMES,MATRIX,lambda n:1.0,coarse=COARSE)
+    assert len(result["slots"])==2 and not result["unrecognized_rects"]
+
+
 def test_moved_item_is_not_named_by_its_place():
     img=tab_image("fragments",owned={"Breachstone"})
     img.paste(ICONS["Simulacrum"],(203,430))  # another item where Breachstone belongs

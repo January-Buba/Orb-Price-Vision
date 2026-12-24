@@ -80,8 +80,9 @@ def scan(img,layout,slots,names,matrix,lookup,**options):
     print(f"[layout] {tab}: owned={len(owned)} empty={len(empty)} unsure={len(unsure)}")
     rects=[r for r,*_ in owned]
     free=[r for r,name in places if name is None]
-    # Detected cells come first, except in free slots, where the exact place is known.
-    slots=free+[r for r in slots if not any(s._rect_overlap(r,f)>.2 for f in free)]
+    # Detected cells come first, except where the exact place is known.
+    known=free+rects+empty
+    slots=free+[r for r in slots if not any(s._rect_overlap(r,f)>.2 for f in known)]
     extra=[r for r in unsure if not any(s._rect_overlap(r,o)>.6 for o in slots)]
     rest=s.scan_slots(img,list(slots)+extra,names,matrix,lookup,skip_rects=rects+empty,**options)
     units=[lookup(name) for _,name,*_ in owned]

@@ -704,6 +704,15 @@ def test_digit_template_counts():
     for text in ["11", "841", "21", "10", "65", "631", "1", "46"]:
         got = ss.read_stack_count(cell_with_count(text))
         assert got == int(text), (text, got)
+    # Grey bits of a bright icon, above or below the digits' line, are not digits
+    # (Annulment x8 and Perfect Jeweller's x3 were read as 1).
+    for text in ["8", "3", "21"]:
+        for rows in (slice(2, 13), slice(12, 22)):
+            a = np.asarray(cell_with_count(text)).copy()
+            x = 10 + 10 * len(text)
+            a[rows, x:x + 9] = (190, 190, 200)
+            got = ss.read_stack_count(Image.fromarray(a))
+            assert got == int(text), (text, rows, got)
     # Blank cell: no digits -> None (falls through to OCR / 1).
     assert ss.read_stack_count(
         Image.new("RGB", (69, 67), (8, 10, 38))) is None

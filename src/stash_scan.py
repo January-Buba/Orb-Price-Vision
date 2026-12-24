@@ -2535,12 +2535,13 @@ def _ink_components(ink):
     return sorted(comps)
 
 
-def _digit_scores(cell_rgb):
+def _digit_scores(cell_rgb, floor=140, on_line=False):
     """Per-component digit-template correlations, or None.
 
     One 10-score row per segmented digit component in the
     top-left corner, left to right. Shared by the strict
-    template reader and the OCR cross-check below.
+    template reader and the OCR cross-check below. on_line drops
+    components off the digits' text line (bits of a bright icon).
     """
     try:
         crop = _stack_crop(cell_rgb, "tl")
@@ -2550,8 +2551,11 @@ def _digit_scores(cell_rgb):
         np = _require_numpy()
         a = np.asarray(crop.convert("RGB")).astype(np.int16)
         mn, mx = a.min(axis=2), a.max(axis=2)
-        ink = _digit_components_only((mn > 140) & ((mx - mn) < 45))
+        ink = _digit_components_only((mn > floor) & ((mx - mn) < 45))
         comps = _ink_components(ink)
+        if on_line:
+            comps = [c for c in comps if c[1] <= .45 * crop.height
+                     and c[3] >= .75 * crop.height]
         if not comps or len(comps) > 4:
             return None
         templates = _digit_templates()
@@ -2578,8 +2582,17 @@ def read_stack_count(cell_rgb) -> int | None:
     with a >=0.12 margin over the runner-up — misaligned cells
     (essence-tab ghosts) score far below that and fall through
     to OCR / count 1 instead of inventing a number.
+    Bits of a bright icon can pass for digits, so a rejected cell
+    is read again without them. Not a higher floor than 170: it
+    erases thin digits.
     """
-    rows = _digit_scores(cell_rgb)
+    return (_read_digits(cell_rgb)
+            or _read_digits(cell_rgb, on_line=True)
+            or _read_digits(cell_rgb, floor=170, on_line=True))
+
+
+def _read_digits(cell_rgb, **options) -> int | None:
+    rows = _digit_scores(cell_rgb, **options)
     if not rows:
         return None
     np = _require_numpy()
