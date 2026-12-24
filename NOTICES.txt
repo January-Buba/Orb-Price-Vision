@@ -47,7 +47,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-Special stash tab positions from Lailloken/Exile-UI.
+Special stash tab positions and the map modifier panel idea and mod list from Lailloken/Exile-UI. Waystone modifier texts from Kvan7/Exiled-Exchange-2 and PoE2DB, map bosses from PoE2DB.
 MIT License
 
 Copyright (c) 2022 Lailloken

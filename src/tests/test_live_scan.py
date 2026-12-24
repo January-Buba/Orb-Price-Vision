@@ -55,6 +55,13 @@ def test_closed_panel_clears_and_same_frame_reuses_result():
 
 
 
+def test_ritual_can_be_switched_off():
+    client=SimpleNamespace(_cache=SimpleNamespace(categories={}))
+    with patch.object(live.panels,"ritual_grid") as grid:
+        assert live.Analyzer().analyze(Image.new("RGB",(1280,720)),client,ritual=False) is None
+        grid.assert_not_called()
+
+
 def test_render_identity_ignores_classifier_noise_but_tracks_prices():
     item=dict(name="Orb",count=2,total=1.5,rect=(10,20,30,40),score=.88)
     def key(**changes):

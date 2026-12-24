@@ -53,6 +53,8 @@ from stash_scan import (DEBUG_PATH, INVENTORY_GEOMETRY, INVENTORY_REGION,
                         scan_stash)
 
 import storage
+import map_info
+import theme
 APP_DIR = storage.HOME
 CONFIG_PATH = APP_DIR / "config.json"
 LOOT_PATH = APP_DIR / "loot_session.json"
@@ -72,6 +74,7 @@ DEFAULT_CONFIG = {
     "hotkey_exchange": "f4",
     "hotkey_refresh_prices": "ctrl+shift+r",
     "hotkey_loot_new_map": "shift+f11",
+    "hotkey_map": "shift+f10",
     "hotkey_hide": "esc",
     # F3: free next to EE2's F5=/hideout, F9=/exit and this app's
     # F4/F6-F11 panels. Opens the keybind editor.
@@ -137,6 +140,7 @@ HOTKEY_ACTIONS = (
     ("hotkey_breach", "Breach panel"),
     ("hotkey_loot", "Loot session"),
     ("hotkey_loot_new_map", "Loot: new map"),
+    ("hotkey_map", "Map mods: hide / show"),
     ("hotkey_refresh_prices", "Refresh prices"),
     ("hotkey_hide", "Hide panel / labels"),
     ("hotkey_settings", "Keybind settings"),
@@ -570,7 +574,7 @@ def label_specs(slot_results, rates, highlight_best=False):
             color = ("#ffffff" if total * rates.get("chaos", 0) >= 1
                      else "#b8ab90")
         elif total >= 1:
-            color = "#c0caff"
+            color = theme.GLOW
         elif total * rates.get("chaos", 0) >= 1:
             color = "#ffffff"
         else:
@@ -1220,7 +1224,7 @@ class LabelOverlay:
                         c.move(tid, dx, 0)
                         pr = (pr[0] + dx, pr[1], pr[2] + dx, pr[3])
                     pill = c.create_rectangle(
-                        *pr, fill="#101527", outline="#7789cf",
+                        *pr, fill=theme.SIDE, outline=theme.LINE,
                         width=1, tags=(tag,))
                     c.tag_lower(pill, tid)
                     rects.append(pr)
@@ -1251,7 +1255,7 @@ class LabelOverlay:
                     tid = c.create_text(
                         x, y, text=text, anchor="center",
                         font=("Segoe UI", font_size, "bold"),
-                        fill="#c0caff", tags=(tag,))
+                        fill=theme.GLOW, tags=(tag,))
                     bbox = c.bbox(tid)
                     if bbox:
                         x0, _y0, x1, _y1 = bbox
@@ -1264,13 +1268,13 @@ class LabelOverlay:
                             pr = (pr[0] + dx, pr[1],
                                   pr[2] + dx, pr[3])
                         pill = c.create_rectangle(
-                            *pr, fill="#101527", outline="#7789cf",
+                            *pr, fill=theme.SIDE, outline=theme.LINE,
                             width=1, tags=(tag,))
                         c.tag_lower(pill, tid)
                         rects.append(pr)
                     continue
                 tid = c.create_text(x, y, text=text, font=total_font,
-                                    anchor="s", fill="#c0caff",
+                                    anchor="s", fill=theme.GLOW,
                                     tags=(tag,))
                 bbox = c.bbox(tid)
                 if bbox:
@@ -1280,7 +1284,7 @@ class LabelOverlay:
                           x1 + round(10 * scale),
                           y1 + round(4 * scale))
                     pill = c.create_rectangle(
-                        *pr, fill="#101527", outline="#7789cf",
+                        *pr, fill=theme.SIDE, outline=theme.LINE,
                         width=2, tags=(tag,))
                     c.tag_lower(pill, tid)
                     rects.append(pr)
@@ -1504,12 +1508,6 @@ def exchange_lines(ninja, hotkeys: dict | None = None, item_title=str) -> list[s
 
 
 class Overlay:
-    BG = "#111625"
-    FG = "#edf1ff"
-    ACCENT = "#a9b5ff"
-    MUTED = "#98a7c3"
-    GOOD = "#6be4bd"
-
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.hotkeys, self._hotkey_problems = sanitize_hotkeys(cfg)
@@ -1552,27 +1550,28 @@ class Overlay:
             self.root.attributes("-alpha", float(cfg.get("opacity", 0.92)))
         except tk.TclError:
             pass
-        self.root.configure(bg=self.BG)
+        self.root.configure(bg=theme.SIDE)
         self.root.withdraw()  # start hidden; hotkeys show panels
 
-        self.title_lbl = tk.Label(self.root, text="", bg=self.BG, fg=self.ACCENT,
+        self.title_lbl = tk.Label(self.root, text="", bg=theme.SIDE, fg=theme.ACCENT,
                                   font=("Segoe UI", 13, "bold"), anchor="w")
         self.title_lbl.pack(fill="x", padx=12, pady=(10, 2))
-        self.body = tk.Label(self.root, text="", bg=self.BG, fg=self.FG,
+        self.body = tk.Label(self.root, text="", bg=theme.SIDE, fg=theme.INK,
                              font=("Consolas", 11), justify="left", anchor="nw")
         self.body.pack(fill="both", expand=True, padx=12, pady=4)
+        self.rows = tk.Frame(self.root, bg=theme.SIDE)  # coloured lines in place of the text
 
-        self.action_row = tk.Frame(self.root, bg=self.BG)
+        self.action_row = tk.Frame(self.root, bg=theme.SIDE)
         self.action_row.pack(fill="x", padx=12, pady=(2, 0))
-        btn_row = tk.Frame(self.root, bg=self.BG)
+        btn_row = tk.Frame(self.root, bg=theme.SIDE)
         btn_row.pack(fill="x", padx=12, pady=(2, 10))
         self.trade_btn = tk.Button(btn_row, text="Open trade search",
-                                   command=self._open_trade, bg="#222c43",
-                                   fg=self.FG, relief="flat", padx=8)
+                                   command=self._open_trade, bg=theme.FIELD,
+                                   fg=theme.INK, relief="flat", padx=8)
         self.trade_btn.pack(side="left")
         self.close_btn = tk.Button(
             btn_row, text=self._close_btn_text(), command=self.hide,
-            bg="#222c43", fg=self.FG, relief="flat", padx=8)
+            bg=theme.FIELD, fg=theme.INK, relief="flat", padx=8)
         self.close_btn.pack(side="right")
         # Drag to move
         for w in (self.root, self.title_lbl, self.body):
@@ -1585,6 +1584,14 @@ class Overlay:
                 self._on_global_click)
             self._click_watcher.start()
 
+
+    def paint_panel(self):
+        for widget in (self.root, self.rows, self.action_row, self.trade_btn.master):
+            widget.config(bg=theme.SIDE)
+        self.title_lbl.config(bg=theme.SIDE, fg=theme.ACCENT)
+        self.body.config(bg=theme.SIDE, fg=theme.INK)
+        for button in (self.trade_btn, self.close_btn):
+            button.config(bg=theme.FIELD, fg=theme.INK)
 
     def _ensure_templates(self, title):
         """Templates with metadata; downloads icons if manifest is
@@ -1727,13 +1734,13 @@ class Overlay:
             pass
 
     def show(self, title: str, body: str, near_mouse: bool = True,
-             auto_hide: bool = False, actions=None):
+             auto_hide: bool = False, actions=None, draw=None):
         """Show the panel. auto_hide=True only for final Ctrl+F
         results: arms click-to-hide (+ opt-in timeout timer).
         Any other panel (progress, price check, categories) disarms,
         so a stale scan timer never hides an unrelated panel."""
         def _do():
-            suffix = "" if self.ninja.status=="online" else self.tr("  •  локально / неполно","  •  offline / partial")
+            suffix = "" if draw or self.ninja.status=="online" else self.tr("  •  локально / неполно","  •  offline / partial")
             self.title_lbl.config(text=f"Orb Price Vision   /   {self.local(title)}{suffix}")
             if self.cfg["lang"]=="ru" and ("unavailable" in title or " error" in title or title=="poe.ninja" or body.startswith(("Refresh failed:", "poe.ninja unavailable:"))):
                 from locales import friendly_error
@@ -1745,16 +1752,23 @@ class Overlay:
             self.offset=0
             self.body.config(text="\n".join(self.lines[:self.page_size]),
                              font=("Consolas", self.cfg["size"]))
-            for w in self.action_row.winfo_children():
+            for w in self.action_row.winfo_children()+self.rows.winfo_children():
                 w.destroy()
+            if draw:
+                self.body.pack_forget()
+                self.rows.pack(fill="both", expand=True, padx=12, pady=4, before=self.action_row)
+                draw(self.rows)
+            else:
+                self.rows.pack_forget()
+                self.body.pack(fill="both", expand=True, padx=12, pady=4, before=self.action_row)
             if len(self.lines)>self.page_size:
                 for step,title_arrow in [(-1,"▲"),(1,"▼")]:
                     tk.Button(self.action_row,text=title_arrow,command=lambda d=step:self.scroll_body(d),
-                              bg="#222c43",fg=self.ACCENT,relief="flat").pack(side="right")
+                              bg=theme.FIELD,fg=theme.ACCENT,relief="flat").pack(side="right")
                 self.body.bind("<MouseWheel>",lambda e:self.scroll_body(-1 if e.delta>0 else 1))
             for label, cmd in (actions or []):
                 tk.Button(self.action_row, text=self.local(label), command=cmd,
-                          bg="#222c43", fg=self.ACCENT, relief="flat",
+                          bg=theme.FIELD, fg=theme.ACCENT, relief="flat",
                           padx=8).pack(side="left", padx=(0, 6))
             self.root.update_idletasks()
             self.position_panel()
@@ -1855,6 +1869,10 @@ class Overlay:
                 raise ValueError("invalid")
         except (tk.TclError, ValueError):
             self.show("Orb Price Vision", self.tr("Нет нового предмета в буфере", "No new item in clipboard"))
+            return
+        waystone = map_info.read(item)
+        if waystone:
+            self.show_map(waystone)
             return
         self._busy = True
         client, loot = self.ninja, self.loot
@@ -2928,37 +2946,37 @@ class Overlay:
         self._settings_win = win
         win.title(self.local("Orb Price Vision — Keybind settings"))
         win.attributes("-topmost", True)
-        win.configure(bg=self.BG)
+        win.configure(bg=theme.SIDE)
         win.resizable(False, False)
-        tk.Label(win, text=self.local("Orb Price Vision — Keybind settings"), bg=self.BG,
-                 fg=self.ACCENT, font=("Segoe UI", 13, "bold"),
+        tk.Label(win, text=self.local("Orb Price Vision — Keybind settings"), bg=theme.SIDE,
+                 fg=theme.ACCENT, font=("Segoe UI", 13, "bold"),
                  anchor="w").pack(fill="x", padx=12, pady=(10, 2))
         tk.Label(win, text=self.tr("Выберите действие и нажмите сочетание. Delete — снять, Esc — отменить.", "Click an action, press keys. Delete unbinds, Esc cancels."),
-                 bg=self.BG, fg=self.MUTED, justify="left",
+                 bg=theme.SIDE, fg=theme.SOFT, justify="left",
                  anchor="w").pack(fill="x", padx=12, pady=(0, 8))
         self._settings_buttons = {}
         for config_key, label in HOTKEY_ACTIONS:
-            row = tk.Frame(win, bg=self.BG)
+            row = tk.Frame(win, bg=theme.SIDE)
             row.pack(fill="x", padx=12, pady=1)
-            tk.Label(row, text=self.local(label), bg=self.BG, fg=self.FG,
+            tk.Label(row, text=self.local(label), bg=theme.SIDE, fg=theme.INK,
                      width=34, anchor="w").pack(side="left")
             btn = tk.Button(
-                row, width=18, bg="#222c43", fg=self.ACCENT,
+                row, width=18, bg=theme.FIELD, fg=theme.ACCENT,
                 relief="flat",
                 command=lambda k=config_key: self._start_capture(k))
             btn.pack(side="right")
             self._settings_buttons[config_key] = btn
         self._settings_status = tk.Label(
-            win, text="", bg=self.BG, fg=self.MUTED, justify="left",
+            win, text="", bg=theme.SIDE, fg=theme.SOFT, justify="left",
             anchor="w", wraplength=460)
         self._settings_status.pack(fill="x", padx=12, pady=(8, 4))
-        btn_row = tk.Frame(win, bg=self.BG)
+        btn_row = tk.Frame(win, bg=theme.SIDE)
         btn_row.pack(fill="x", padx=12, pady=(2, 10))
         tk.Button(btn_row, text=self.local("Reset defaults"),
-                  command=self._reset_hotkeys, bg="#222c43",
-                  fg=self.FG, relief="flat", padx=8).pack(side="left")
+                  command=self._reset_hotkeys, bg=theme.FIELD,
+                  fg=theme.INK, relief="flat", padx=8).pack(side="left")
         tk.Button(btn_row, text=self.local("Close"), command=self._close_settings,
-                  bg="#222c43", fg=self.FG, relief="flat",
+                  bg=theme.FIELD, fg=theme.INK, relief="flat",
                   padx=8).pack(side="right")
         win.bind("<KeyPress>", self._capture_keypress)
         win.protocol("WM_DELETE_WINDOW", self._close_settings)
@@ -2982,12 +3000,12 @@ class Overlay:
         for config_key, btn in self._settings_buttons.items():
             try:
                 if config_key == self._capture_key:
-                    btn.config(text=self.local("Press keys…"), fg=self.GOOD)
+                    btn.config(text=self.local("Press keys…"), fg=theme.MINT)
                 else:
                     btn.config(
                         text=self.local(display_hotkey(
                             self.hotkeys.get(config_key, ""))),
-                        fg=self.ACCENT)
+                        fg=theme.ACCENT)
             except Exception:  # noqa: BLE001 - window closing
                 pass
 

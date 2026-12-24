@@ -12,18 +12,21 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from tkinter import messagebox
-from PIL import Image, ImageTk
+from PIL import Image, ImageGrab, ImageTk
 import desktop
 import storage
 import preferences
 import locales
 import lexicon
 import screen_scan
+import live_scan
+import map_info
+import map_watch
 import stash_layouts
 import tab_check
 import tkinter as tk
-from dashboard import Dashboard, label
-from theme import BG, ACCENT as GOLD, INK, SOFT
+from dashboard import Dashboard, button, label, row
+import theme
 from stash_scan import StashScanUnavailable
 from price_sources import TradeUnavailable
 from overlay import Overlay, LootTracker, NinjaClient, keyboard, sanitize_hotkeys
@@ -40,6 +43,7 @@ class Vision(Dashboard,Overlay):
         if SMOKE:
             cfg["network"]=False
         self.set_ocr(cfg)
+        theme.apply(cfg["theme"],cfg["accent"])
         super().__init__(cfg)
         self.root.report_callback_exception=self.error
         self.icon=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"assets"/"vision.ico"
@@ -81,7 +85,7 @@ class Vision(Dashboard,Overlay):
             messagebox.showerror("Orb Price Vision",self.tr("Не удалось выполнить действие. Подробности в журнале vision.log.",str(value)),parent=self.win)
 
     def _action_handlers(self):
-        actions=super()._action_handlers()
+        actions={**super()._action_handlers(),"hotkey_map":self.toggle_map}
         def contextual(key,fn):
             def invoke():
                 game=self.game_active()
@@ -89,6 +93,8 @@ class Vision(Dashboard,Overlay):
                     if game:
                         self.last_game_action=key
                         logging.info("Game shortcut accepted: %s",key)
+                    if hasattr(self,'watch') and key=='hotkey_scan':
+                        self.watch.pause(1.5)
                     if hasattr(self,'live') and key in ('hotkey_hide','hotkey_scan'):
                         self.live.pause()
                     fn()
@@ -98,6 +104,16 @@ class Vision(Dashboard,Overlay):
     def clip_action(self):
         if not self._busy:
             self.read_item()
+
+    def apply_theme(self):
+        theme.apply(self.cfg["theme"],self.cfg["accent"])
+        self.hide()
+        self.paint_panel()
+        self.style_widgets()
+        # Panels over the game are redrawn in the new colours by their next tick.
+        if hasattr(self,"live"):
+            self.live.pause()
+            self.watch.hide()
 
     def connect(self):
         self.configure_app({**self.cfg,"network":True})
@@ -128,6 +144,7 @@ class Vision(Dashboard,Overlay):
             self.cfg=cfg
             threading.Thread(target=self._prewarm,daemon=True).start()
         self.cfg=cfg
+        self.apply_theme()
         self.set_ocr(cfg)
         self.loot=LootTracker(storage.HOME/("loot-"+storage.key(cfg["profile"]+"|"+cfg["league"])+".json"))
         self.apply_hotkeys(sanitize_hotkeys(cfg)[0],save=False)
@@ -148,9 +165,7 @@ class Vision(Dashboard,Overlay):
         if hasattr(self,'live'):
             self.live.pause()
         self.hide()
-        if desktop.u.IsIconic(hwnd):
-            desktop.u.ShowWindow(hwnd,9)
-        desktop.u.SetForegroundWindow(hwnd)
+        self.show_game(hwnd)
         # Give Windows time to repaint the game over the dashboard.
         self.root.after(700,lambda:threading.Thread(target=self._check_tab_worker,daemon=True).start())
 
@@ -181,18 +196,163 @@ class Vision(Dashboard,Overlay):
             self._scanning=self._stash_scanning=False
         self.root.after(0,done)
 
+    def draw_mods(self,box,groups):
+        """Modifiers by section and, below, one segment each for the overall danger."""
+        size=self.cfg["size"]
+        self.draw_groups(box,groups,size)
+        self.draw_danger(box,groups)
+
+    def draw_groups(self,box,groups,size):
+        for group,rows in groups:
+            label(box,self.tr(*map_info.GROUPS[group]).upper(),size-2,theme.ACCENT,True,pady=(8,0))
+            for mod,value,level in rows:
+                label(box,mod.text(self.cfg["lang"],value),size,map_info.COLORS[level],level>2,padx=(10,0))
+
+    def draw_compact(self,box,groups):
+        """The current map in a small square: the bosses, then mods without sections, the most dangerous first."""
+        for mod,value,level in sorted((r for _,rows in groups for r in rows),key=lambda r:(r[0].group!="boss",-r[2])):
+            if mod.group=="boss":
+                label(box,"⚠  "+self.tr("Босс: ","Boss: ")+mod.text(self.cfg["lang"]),self.cfg["size"]+1,map_info.COLORS[level],True)
+                continue
+            label(box,mod.text(self.cfg["lang"],value),self.cfg["size"]-2,map_info.COLORS[level],level>2)
+        self.draw_danger(box,groups)
+
+    def draw_movable(self,box,groups):
+        t,size=self.tr,self.cfg["size"]
+        label(box,"✥  "+t("Перетащите мышью","Drag with the mouse"),size,theme.ACCENT,True,pady=(0,4))
+        if groups:
+            self.draw_compact(box,groups)
+        else:
+            label(box,t("Здесь будут свойства карты","Map modifiers will be here"),size-2)
+        button(row(box,pady=(6,2)),t("Готово","Done"),lambda:self.watch.move(False),True)
+
+    def draw_danger(self,box,groups):
+        bar=row(box,pady=(10,2))
+        for level in sorted((level for _,rows in groups for *_,level in rows),reverse=True):
+            tk.Frame(bar,bg=map_info.COLORS[level],height=6).pack(side="left",fill="x",expand=True,padx=1)
+
+    def pick_map_area(self):
+        t=self.tr
+        hwnd=desktop.game_window()
+        if not hwnd:
+            messagebox.showinfo("Orb Price Vision",t("Окно Path of Exile 2 не найдено. Запустите игру и зайдите на карту.","Path of Exile 2 window not found. Start the game and enter a map."),parent=self.win)
+            return
+        if not messagebox.askokcancel("Orb Price Vision",t(
+                "Сейчас откроется игра. Сделайте так, чтобы список свойств карты был виден. Через 5 секунд картинка замрёт, и вы обведёте список мышью.",
+                "The game opens now. Make the map modifier list visible. In 5 seconds the picture freezes and you drag a frame around the list."),parent=self.win):
+            return
+        self.hide()
+        self.watch.pause(8)
+        self.live.pause()
+        self.show_game(hwnd)
+        self.root.after(5000,self._freeze_map_area)
+
+    @staticmethod
+    def show_game(hwnd):
+        if desktop.u.IsIconic(hwnd):
+            desktop.u.ShowWindow(hwnd,9)
+        desktop.u.SetForegroundWindow(hwnd)
+
+    def move_map(self):
+        hwnd=desktop.game_window()
+        if not hwnd:
+            messagebox.showinfo("Orb Price Vision",self.tr("Окно Path of Exile 2 не найдено. Запустите игру.","Path of Exile 2 window not found. Start the game."),parent=self.win)
+            return
+        self.watch.move(True)
+        self.show_game(hwnd)
+
+    def toggle_map(self):
+        if hasattr(self,'watch'):
+            self.watch.toggle()
+
+    def _freeze_map_area(self):
+        area=live_scan.game_rect()
+        if not area:
+            self.restore()
+            messagebox.showerror("Orb Price Vision",self.tr("Игра не была активным окном. Попробуйте ещё раз.","The game was not the active window. Try again."),parent=self.win)
+            return
+        _,x,y,w,h=area
+        img=ImageGrab.grab(bbox=(x,y,x+w,y+h),all_screens=True,include_layered_windows=False).convert("RGB")
+        def done(chosen):
+            if not chosen:
+                self.restore()
+                return
+            self.set_map_area(chosen)
+            crop=img.crop(map_watch.pixels(chosen,w,h))
+            def read():
+                try:
+                    mods,lines=map_watch.read(crop),map_watch.recognise(crop)[0]
+                    report=lambda:self.map_area_report(mods,lines)
+                except Exception as exc:
+                    logging.exception("Map area check")
+                    message=self.local(str(exc))
+                    report=lambda:(self.restore(),messagebox.showerror("Orb Price Vision",message,parent=self.win))
+                self.root.after(0,report)
+            threading.Thread(target=read,daemon=True).start()
+        map_watch.choose_area(self,img,(x,y),done)
+
+    def map_area_report(self,mods,lines):
+        """Tell the player at once whether the marked list can be read."""
+        t=self.tr
+        self.watch.add(mods)
+        self.restore()
+        self.render(5)
+        text=t(f"Область сохранена. Найдено свойств: {len(mods)}",f"Area saved. Modifiers found: {len(mods)}")
+        text+="".join("\n•  "+map_info.MODS[key].text(self.cfg["lang"],value) for key,value in mods.items())
+        if not mods:
+            text+="\n\n"+t("Прочитанный текст:","Text read:")+"\n"+("\n".join(lines)[:600] or "—")
+        messagebox.showinfo("Orb Price Vision",text,parent=self.win)
+
+    def loot_new_map(self):
+        super().loot_new_map()
+        if hasattr(self,'watch'):
+            self.watch.forget()
+
+    def set_map_area(self,area):
+        self.cfg["map_area"]=area
+        preferences.save(self.cfg)
+        self.watch.forget()
+        if self.page==5:
+            self.render()
+
+    def show_map(self,waystone):
+        t,size=self.tr,self.cfg["size"]
+        if hasattr(self,'watch'):
+            self.watch.waystone(waystone.mods)
+        groups=map_info.shown(waystone,self.cfg)
+        def draw(box):
+            names={"revives":t("попыток","revives"),"rarity":t("редкость","rarity"),"quantity":t("количество","quantity"),"pack":t("группы","packs"),
+                   "monster_rarity":t("редкие монстры","monster rarity"),"effectiveness":t("эффективность","effectiveness"),"waystones":t("камни","waystones")}
+            facts=[f"{names[k]} {v}" for k,v in waystone.properties.items()]
+            if waystone.corrupted:
+                facts.append(t("осквернён","corrupted"))
+            for i in range(0,len(facts),4):
+                label(box,"   •   ".join(facts[i:i+4]),size-1,theme.SOFT)
+            if waystone.unidentified:
+                label(box,t("Камень не опознан: свойства скрыты","Unidentified: modifiers are hidden"),size,theme.INK)
+            self.draw_mods(box,groups)
+            if waystone.unknown:
+                label(box,t("Нет в списке","Not in the list").upper(),size-2,theme.ACCENT,True,pady=(8,0))
+                for line in waystone.unknown:
+                    label(box,line,size,theme.INK,padx=(10,0)).config(wraplength=size*45)
+            hidden=len(waystone.mods)-sum(len(rows) for _,rows in groups)
+            if hidden:
+                label(box,t(f"Исключено: {hidden}",f"Excluded: {hidden}"),size-1,theme.SOFT,pady=(8,0))
+        self.labels.hide()
+        self.show(t("Путевой камень","Waystone")+(f"   {waystone.tier}" if waystone.tier else ""),"",auto_hide=True,draw=draw)
+
     def show_tab_check(self,title,text,view):
         self.hide()  # icon loading may have opened the overlay panel
         self.restore()
-        win=tk.Toplevel(self.win,bg=BG)
+        win=tk.Toplevel(self.win,bg=theme.BG)
         win.title(self.tr("Проверка вкладки","Tab check"))
         win.iconbitmap(str(self.icon))
-        label(win,title,15,GOLD,True,padx=14,pady=(12,4))
-        label(win,text,10,INK,padx=14)
-        label(win,self.tr("Снимок сохранён на этом ПК: ","Frame saved on this PC: ")+str(storage.HOME/"tab_debug.png"),9,SOFT,padx=14,pady=6)
+        label(win,title,15,theme.ACCENT,True,padx=14,pady=(12,4))
+        label(win,text,10,theme.INK,padx=14)
+        label(win,self.tr("Снимок сохранён на этом ПК: ","Frame saved on this PC: ")+str(storage.HOME/"tab_debug.png"),9,theme.SOFT,padx=14,pady=6)
         view.thumbnail((win.winfo_screenwidth()*2//3,win.winfo_screenheight()*3//5))
         win.photo=ImageTk.PhotoImage(view)
-        tk.Label(win,image=win.photo,bg=BG).pack(padx=14,pady=(0,14))
+        tk.Label(win,image=win.photo,bg=theme.BG).pack(padx=14,pady=(0,14))
 
     def to_tray(self):
         if self.tray is None:
@@ -210,6 +370,7 @@ class Vision(Dashboard,Overlay):
     def exit_app(self):
         if hasattr(self,'live'):
             self.live.stop()
+            self.watch.stop()
         self.ninja.stop.set()
         if self.tray:
             self.tray.stop()
@@ -223,7 +384,7 @@ class Vision(Dashboard,Overlay):
         import numpy
         result={"numpy":numpy.__version__,"ocr":[lang.language_tag for lang in OcrEngine.available_recognizer_languages],
                 "hotkeys":len(self._hotkey_handles)}
-        for i in range(5):
+        for i in range(7):
             self.render(i)
             self.win.update()
             if "--screens" in sys.argv:
@@ -285,8 +446,8 @@ if __name__=="__main__":
         else:
             app=Vision()
             if not SMOKE:
-                from live_scan import LiveScan
-                app.live=LiveScan(app)
+                app.live=live_scan.LiveScan(app)
+                app.watch=map_watch.MapWatch(app)
             app.run()
     except Exception:
         logging.exception("Startup")
