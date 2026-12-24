@@ -173,6 +173,14 @@ def visual_key(result):
             rates.get("chaos"),rates.get("exalted"))
 
 
+def only_lost(new,old):
+    """Same window, nothing new or changed, but some items are gone."""
+    if not old or new[0]!=old[0]:
+        return False
+    new,old=(set(visual_key(r)[1]) for r in (new,old))
+    return new<old
+
+
 class LiveView(LabelOverlay):
     currency=None
 
@@ -265,6 +273,7 @@ class LiveScan:
         self.pending=SimpleQueue()
         self.busy=False
         self.shown=None
+        self.missed=False
         self.due=0
         self.epoch=0
         self.area=None
@@ -290,12 +299,14 @@ class LiveScan:
         while (job:=self.jobs.get()) is not None:
             self.work(*job)
 
-    def work(self,area,epoch,client):
+    def work(self,area,epoch,client,ours=()):
         result=None
         try:
             if game_rect()==area and epoch==self.epoch:
                 _,x,y,w,h=area
-                img=ImageGrab.grab(bbox=(x,y,x+w,y+h),all_screens=True,include_layered_windows=False)
+                # Our own price labels cover the icons and would hide them from the next scan.
+                with desktop.hidden_from_capture(ours):
+                    img=ImageGrab.grab(bbox=(x,y,x+w,y+h),all_screens=True,include_layered_windows=False)
                 if game_rect()==area and epoch==self.epoch:
                     result=self.reader.analyze(img if img.mode=="RGB" else img.convert("RGB"),client)
         except Exception:
@@ -318,7 +329,13 @@ class LiveScan:
             if area and epoch==self.epoch:
                 if not result:
                     self.clear()
-                elif result is not self.shown and visual_key(result)!=visual_key(self.shown):
+                elif result is self.shown or visual_key(result)==visual_key(self.shown):
+                    self.missed=False
+                elif only_lost(result,self.shown) and not self.missed:
+                    # One bad frame (animated art, cursor on top) must not blink a price away.
+                    self.missed=True
+                else:
+                    self.missed=False
                     app.labels.hide()
                     self.view.render(app,area,result)
                     self.shown=result
@@ -330,5 +347,6 @@ class LiveScan:
         if self.thread is None:
             self.thread=threading.Thread(target=self.consume,name="opv-scan",daemon=True)
             self.thread.start()
-        self.jobs.put((area,self.epoch,app.ninja))
+        ours=[v._hwnd() for v in (self.view,app.labels) if v.win is not None]
+        self.jobs.put((area,self.epoch,app.ninja,ours))
 

@@ -1806,7 +1806,7 @@ class Overlay:
             self._pending_scan_results.append(
                 (specs, unrecognized, totals, panel_title, panel_body))
             return
-        if self.cfg.get("lang")=="ru":
+        if hasattr(self,"local"):
             def localized(rows):
                 return [(x,y,self.local(text),*rest) for x,y,text,*rest in rows]
             specs,totals=localized(specs),localized(totals)
@@ -1942,6 +1942,108 @@ class Overlay:
     def stash_scan(self):
         return self.smart_scan()
 
+    def _probe_window(self, img):
+        """Decide which game window is open. Shared by Ctrl+F and the debug check.
+
+        Window titles decide; the grids are guessed from only when no
+        title could be read (OCR missing, other language)."""
+        import panels
+        titles=panels.window_titles(img)
+        has_stash,has_inventory=(titles[k][1] is True for k in ("stash","inventory"))
+        print(f"[title] {titles}")
+        if has_stash:
+            inv_grid=detect_inventory_slots(img)
+            return {"mode":"stash","titles":titles,"titled":True,
+                    "stash_slots":detect_slots(img),
+                    "inventory":has_inventory or bool(inv_grid),"inv_grid":inv_grid,
+                    "inventory_alone":False,"printed":None}
+        ritual=panels.ritual_grid(img)
+        if ritual:
+            return {"mode":"ritual","ritual":ritual,"titles":titles}
+        # Probes + speculative printed-panel OCR in PARALLEL
+        # (2026-12-20 speed): sequential detect_slots x3 +
+        # OCR variants cost ~1-2s at 3440x1440 before any
+        # pricing. Printed OCR is speculative (discarded if
+        # inventory open / normal stash) but lets Runeshape
+        # skip full-screen OCR + reward geometry entirely.
+        def _probe(fn, fallback, label):
+            try:
+                return fn()
+            except Exception as e:  # noqa: BLE001
+                print(f"[smart] {label} probe failed: {e!r}")
+                return fallback
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            f_stash = pool.submit(_probe, lambda: detect_slots(img),
+                                  [], "stash")
+            f_inv = pool.submit(
+                _probe, lambda: detect_inventory_slots(img),
+                [], "inventory")
+            f_invslots = pool.submit(
+                _probe,
+                lambda: detect_slots(img, INVENTORY_REGION,
+                                     INVENTORY_GEOMETRY),
+                [], "inventory slots")
+            f_printed = pool.submit(
+                _probe,
+                lambda: self._left_panel_printed_matches(
+                    img, self.ninja.prices()),
+                None, "printed")
+            stash_slots = f_stash.result()
+            inv_grid = f_inv.result()
+            inventory = has_inventory or bool(inv_grid)
+            inv_slots = f_invslots.result()
+            _printed_spec = f_printed.result()
+        aligned_inv = inventory_slots_aligned(
+            inv_slots, img.width, img.height)
+        # Generic slots only count as inventory evidence when
+        # most of them sit on the fixed grid (world scenery
+        # scatters dozens off-grid, video c7b7).
+        inv_evidence = aligned_inv if (
+            aligned_inv >= 3
+            and aligned_inv * 2 >= len(inv_slots)) else 0
+        inventory_alone=(inventory or inv_evidence) and not panels.stash_evidence(img)
+        if inventory_alone:
+            stash_slots=[]
+        mode = classify_smart_scan(stash_slots, inventory,
+                                   img.width,
+                                   inventory_slots=inv_evidence,
+                                   img_height=img.height)
+        titled = has_inventory and titles["stash"][1] is False
+        if titled and mode == "stash":
+            # Inventory title only: cells on the left are scenery or a vendor.
+            mode = "inventory"
+        print(f"[smart] mode={mode} stash_slots={len(stash_slots)} "
+              f"inventory={inventory} inv_slots={len(inv_slots)} "
+              f"inv_aligned={aligned_inv}")
+        # Printed-panel probe BEFORE any stash draw (video82):
+        # Runeshape scenery slots classify "stash" (dense left
+        # grid, inventory closed), stash drew a false 1-label
+        # result, reward retry landed 3s later. A real stash
+        # opens inventory too, so only the inventory-absent
+        # stash signature is suspicious: OCR the left panel
+        # first; >=3 printed rows = reward, stash never runs.
+        printed_matches = None
+        # Printed rows win over a (possibly false) inventory
+        # probe when no stash grid is present: video c7b7
+        # Runeshape Fenumus rows were discarded because navy
+        # world scenery faked the inventory panel. A real
+        # stash (>=6 left slots) keeps the stash pass, whose
+        # own printed-name handling covers the Unique tab.
+        if _printed_spec and (not inventory
+                or len(stash_slots) < 6):
+            printed_matches = _printed_spec
+            if should_skip_reward_icon(printed_matches, img.width):
+                print(f"[smart] printed panel detected before "
+                      f"stash ({len(printed_matches)} rows), "
+                      f"mode=reward")
+                mode = "reward"
+            else:
+                printed_matches = None
+        return {"mode":mode,"titles":titles,"titled":titled,
+                "stash_slots":stash_slots,"inventory":inventory,
+                "inv_grid":inv_grid,
+                "inventory_alone":inventory_alone,"printed":printed_matches}
+
     def _smart_worker(self):
         _t0 = time.monotonic()
         try:
@@ -1956,87 +2058,18 @@ class Overlay:
             img = mask_pill_rects(
                 img, getattr(getattr(self, "labels", None),
                              "pill_rects", []))
-            import panels
-            ritual=panels.ritual_grid(img)
-            if ritual:
-                self._scan_worker(img,ritual=ritual)
-                return
             _t_capture = time.monotonic() - _t0
-            # Probes + speculative printed-panel OCR in PARALLEL
-            # (2026-12-20 speed): sequential detect_slots x3 +
-            # OCR variants cost ~1-2s at 3440x1440 before any
-            # pricing. Printed OCR is speculative (discarded if
-            # inventory open / normal stash) but lets Runeshape
-            # skip full-screen OCR + reward geometry entirely.
-            def _probe(fn, fallback, label):
-                try:
-                    return fn()
-                except Exception as e:  # noqa: BLE001
-                    print(f"[smart] {label} probe failed: {e!r}")
-                    return fallback
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                f_stash = pool.submit(_probe, lambda: detect_slots(img),
-                                      [], "stash")
-                f_inv = pool.submit(
-                    _probe, lambda: bool(detect_inventory_slots(img)),
-                    False, "inventory")
-                f_invslots = pool.submit(
-                    _probe,
-                    lambda: detect_slots(img, INVENTORY_REGION,
-                                         INVENTORY_GEOMETRY),
-                    [], "inventory slots")
-                f_printed = pool.submit(
-                    _probe,
-                    lambda: self._left_panel_printed_matches(
-                        img, self.ninja.prices()),
-                    None, "printed")
-                stash_slots = f_stash.result()
-                inventory = f_inv.result()
-                inv_slots = f_invslots.result()
-                _printed_spec = f_printed.result()
+            probe = self._probe_window(img)
             _t_probe = time.monotonic() - _t0 - _t_capture
-            aligned_inv = inventory_slots_aligned(
-                inv_slots, img.width, img.height)
-            # Generic slots only count as inventory evidence when
-            # most of them sit on the fixed grid (world scenery
-            # scatters dozens off-grid, video c7b7).
-            inv_evidence = aligned_inv if (
-                aligned_inv >= 3
-                and aligned_inv * 2 >= len(inv_slots)) else 0
-            inventory_alone=(inventory or inv_evidence) and not panels.stash_evidence(img)
-            if inventory_alone:
-                stash_slots=[]
-            mode = classify_smart_scan(stash_slots, inventory,
-                                       img.width,
-                                       inventory_slots=inv_evidence,
-                                       img_height=img.height)
-            print(f"[smart] mode={mode} stash_slots={len(stash_slots)} "
-                  f"inventory={inventory} inv_slots={len(inv_slots)} "
-                  f"inv_aligned={aligned_inv}")
-            # Printed-panel probe BEFORE any stash draw (video82):
-            # Runeshape scenery slots classify "stash" (dense left
-            # grid, inventory closed), stash drew a false 1-label
-            # result, reward retry landed 3s later. A real stash
-            # opens inventory too, so only the inventory-absent
-            # stash signature is suspicious: OCR the left panel
-            # first; >=3 printed rows = reward, stash never runs.
-            printed_matches = None
-            # Printed rows win over a (possibly false) inventory
-            # probe when no stash grid is present: video c7b7
-            # Runeshape Fenumus rows were discarded because navy
-            # world scenery faked the inventory panel. A real
-            # stash (>=6 left slots) keeps the stash pass, whose
-            # own printed-name handling covers the Unique tab.
-            if _printed_spec and (not inventory
-                    or len(stash_slots) < 6):
-                printed_matches = _printed_spec
-                if should_skip_reward_icon(printed_matches, img.width):
-                    print(f"[smart] printed panel detected before "
-                          f"stash ({len(printed_matches)} rows), "
-                          f"mode=reward")
-                    mode = "reward"
-                else:
-                    printed_matches = None
+            mode = probe["mode"]
+            if mode == "ritual":
+                self._scan_worker(img, ritual=probe["ritual"])
+                return
+            stash_slots = probe["stash_slots"]
+            inventory = probe["inventory"]
+            inventory_alone = probe["inventory_alone"]
+            titled = probe["titled"]
+            printed_matches = probe["printed"]
             # Suppress intermediate labels until the final pass is
             # decided (fallback/retry on same screenshot).
             self._pending_scan_results = []
@@ -2068,10 +2101,12 @@ class Overlay:
                     self._scan_worker(img)
             elif mode == "stash":
                 priced = self._stash_worker(img, stash_slots,
-                                            report_empty=False)
+                                            report_empty=titled)
                 print(f"[smart] mode=stash priced={priced} "
                       f"stash_slots={len(stash_slots)}")
-                if not priced:
+                if titled:
+                    pass  # the title is certain, no reward guess
+                elif not priced:
                     print("[smart] stash pass empty, reward fallback")
                     _discard_pending()
                     self._scan_worker(img)
@@ -2093,13 +2128,15 @@ class Overlay:
                         stash_slots, img.width, img.height, inventory):
                     print("[smart] reward pass empty, stash fallback")
                     _discard_pending()
-                    self._stash_worker(img, stash_slots)
+                    self._stash_worker(img, stash_slots,
+                                       inventory_only=titled)
                 elif not priced:
                     print("[smart] reward pass empty, no plausible "
                           "stash panel; not falling back")
                     _discard_pending()
                     self._scan_worker(img, report_empty=True)
-                elif 1 <= priced <= 2 and len(stash_slots) >= 6:
+                elif 1 <= priced <= 2 and len(stash_slots) >= 6 \
+                        and not titled:
                     print("[smart] reward pass sparse, stash retry "
                           "(same screenshot)")
                     retry = self._stash_worker(img, stash_slots,
@@ -2530,11 +2567,18 @@ class Overlay:
                             "manual grid")
                 slots = stash_slots if stash_slots is not None \
                     else detect_slots(img)
-                result = scan_slots(img, slots, names, matrix,
-                                    ninja.lookup, coarse=coarse,
-                                    progress=stage,
-                                    template_meta=metas) if slots else None
+                import stash_layouts
                 from panels import fragment_prices
+                layout = stash_layouts.find(img, names, matrix)
+                if layout:
+                    result = stash_layouts.scan(
+                        img, layout, slots, names, matrix, ninja.lookup,
+                        coarse=coarse, progress=stage, template_meta=metas)
+                else:
+                    result = scan_slots(img, slots, names, matrix,
+                                        ninja.lookup, coarse=coarse,
+                                        progress=stage,
+                                        template_meta=metas) if slots else None
                 result=fragment_prices(img,result,names,matrix,metas,ninja.lookup)
                 return result, f"{len(slots)} slots detected"
 

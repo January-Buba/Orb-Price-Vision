@@ -19,7 +19,13 @@ import preferences
 import locales
 import lexicon
 import screen_scan
-from dashboard import Dashboard
+import stash_layouts
+import tab_check
+import tkinter as tk
+from dashboard import Dashboard, label
+from theme import BG, ACCENT as GOLD, INK, SOFT
+from stash_scan import StashScanUnavailable
+from price_sources import TradeUnavailable
 from overlay import Overlay, LootTracker, NinjaClient, keyboard, sanitize_hotkeys
 
 logging.basicConfig(level=logging.INFO,handlers=[RotatingFileHandler(storage.HOME/"vision.log",maxBytes=200000,backupCount=2,encoding="utf-8")])
@@ -56,7 +62,10 @@ class Vision(Dashboard,Overlay):
         return lexicon.display(name) if self.cfg["lang"]=="ru" else name
 
     def local(self,text):
-        return locales.translate(text) if self.cfg["lang"]=="ru" else text
+        return (locales.translate if self.cfg["lang"]=="ru" else locales.abbreviate)(text,self.units())
+
+    def units(self):
+        return {"chaos":self.cfg["short_chaos"],"ex":self.cfg["short_exalted"],"div":self.cfg["short_divine"]}
 
     def position_panel(self):
         desktop.place(self.root,self.cfg["position"])
@@ -126,6 +135,65 @@ class Vision(Dashboard,Overlay):
         self.render(0)
         return True
 
+    def check_tab(self):
+        """Debug: bring the game forward, take one frame, show how it was classified."""
+        if self._busy or self._scanning or self._stash_scanning:
+            messagebox.showinfo("Orb Price Vision",self.tr("Дождитесь окончания обработки","Wait for processing"),parent=self.win)
+            return
+        hwnd=desktop.game_window()
+        if not hwnd:
+            messagebox.showinfo("Orb Price Vision",self.tr("Окно Path of Exile 2 не найдено. Запустите игру и откройте нужную вкладку.","Path of Exile 2 window not found. Start the game and open the tab to check."),parent=self.win)
+            return
+        self._scanning=self._stash_scanning=True
+        if hasattr(self,'live'):
+            self.live.pause()
+        self.hide()
+        if desktop.u.IsIconic(hwnd):
+            desktop.u.ShowWindow(hwnd,9)
+        desktop.u.SetForegroundWindow(hwnd)
+        # Give Windows time to repaint the game over the dashboard.
+        self.root.after(700,lambda:threading.Thread(target=self._check_tab_worker,daemon=True).start())
+
+    def _check_tab_worker(self):
+        try:
+            if not self.game_active():
+                raise RuntimeError(self.tr("Не удалось переключиться на игру.","Could not switch to the game."))
+            img=screen_scan.capture_screen()
+            probe=self._probe_window(img)
+            if probe["mode"]=="stash":
+                try:
+                    names,matrix,*_=self._ensure_templates("Orb Price Vision")
+                    probe["layout"]=stash_layouts.find(img,names,matrix)
+                    if probe["layout"]:
+                        probe["owned"]=[r for r,*_ in stash_layouts.read(img,probe["layout"][1],names,matrix)[0]]
+                except (TradeUnavailable,StashScanUnavailable) as exc:
+                    logging.warning("Tab check without icons: %s",exc)
+            title,text=tab_check.report(img,probe,self.tr)
+            view=tab_check.annotate(img,probe)
+            view.save(storage.HOME/"tab_debug.png")
+            logging.info("Tab check: %s | %s",title,text.replace("\n","; "))
+            done=lambda:self.show_tab_check(title,text,view)
+        except Exception as exc:
+            logging.exception("Tab check")
+            message=str(exc)
+            done=lambda:(self.restore(),messagebox.showerror("Orb Price Vision",message,parent=self.win))
+        finally:
+            self._scanning=self._stash_scanning=False
+        self.root.after(0,done)
+
+    def show_tab_check(self,title,text,view):
+        self.hide()  # icon loading may have opened the overlay panel
+        self.restore()
+        win=tk.Toplevel(self.win,bg=BG)
+        win.title(self.tr("Проверка вкладки","Tab check"))
+        win.iconbitmap(str(self.icon))
+        label(win,title,15,GOLD,True,padx=14,pady=(12,4))
+        label(win,text,10,INK,padx=14)
+        label(win,self.tr("Снимок сохранён на этом ПК: ","Frame saved on this PC: ")+str(storage.HOME/"tab_debug.png"),9,SOFT,padx=14,pady=6)
+        view.thumbnail((win.winfo_screenwidth()*2//3,win.winfo_screenheight()*3//5))
+        win.photo=ImageTk.PhotoImage(view)
+        tk.Label(win,image=win.photo,bg=BG).pack(padx=14,pady=(0,14))
+
     def to_tray(self):
         if self.tray is None:
             self.tray=desktop.Tray(self.win,self.icon,self.restore)
@@ -183,7 +251,7 @@ class Vision(Dashboard,Overlay):
         if "--screens" in sys.argv:
             ImageGrab.grab(window=desktop.u.GetParent(self._settings_win.winfo_id())).save(storage.HOME/"keys.png")
         self._close_settings()
-        self.labels.draw([(170,120,"1 div","#ffc880")])
+        self.labels.draw([(170,120,self.local("1 div"),"#ffc880")])
         self.root.update()
         result["labels"]=len(self.labels.pill_rects)
         self.labels.hide()

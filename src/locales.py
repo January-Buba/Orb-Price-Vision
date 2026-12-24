@@ -45,7 +45,7 @@ RU.update({
     "(gear/rare icons aren't priced)":"(редкое снаряжение требует отдельной оценки)",
     " reward icons unrecognized (gear — Ctrl+E to price)":" значков наград не распознано. Оцените снаряжение отдельно.",
     "Estimate only — Ctrl+E anything valuable to confirm.":"Стоимость приблизительная. Проверьте ценные находки отдельно.",
-    "What 1 div buys":"Что можно купить за 1 бож.","Top exchange items (all categories)":"Самые дорогие предметы обмена",
+    "What 1 div buys":"Что можно купить за 1 div","Top exchange items (all categories)":"Самые дорогие предметы обмена",
     "Best to sell for chaos (0.5–3 chaos each)":"Для продажи за сферы хаоса (0,5–3 за штуку)",
     " each":" за шт."," to refresh":" — обновить","poe.ninja, refreshes ~hourly upstream; ":"poe.ninja, данные обновляются примерно раз в час, ",
     " revalidates":" — проверить","Revalidated with poe.ninja.":"Цены сверены с poe.ninja.",
@@ -66,7 +66,7 @@ RU.update({
     "Esc also closes game windows/menus.":"Esc также закрывает игровые окна и меню.",
     "Plain letter/number keys fire while typing in chat — a modifier or F-key is safer.":"Одиночная клавиша сработает в чате. Используйте модификатор или функциональную клавишу.",
     "Tray unavailable":"Системный трей недоступен","Orb Price Vision JSON":"Выберите JSON с настройками Orb Price Vision",
-    "JSON object required":"Ожидался объект JSON","10 ex; 2 chaos; 0.1 div":"10 возв; 2 хаос; 0,1 бож",
+    "JSON object required":"Ожидался объект JSON","10 ex; 2 chaos; 0.1 div":"10 ex; 2 chaos; 0,1 div",
     "Нет курса / Missing rate: ":"Неизвестен курс валюты ","Цена вне диапазона / Invalid price":"Цена вне допустимого диапазона",
     "Offline · Нет локальных цен":"Нет сохранённых цен. Подключите poe.ninja.",
     "Retry after 30 s":"Повторите через 30 секунд","Retry later":"Повторите попытку позже",
@@ -84,9 +84,16 @@ CATS=re.compile(r"\b(?:"+"|".join(re.escape(c) for c in CATEGORIES if c!="∗")+
 UNITS={"div/h":"бож./ч","div":"бож.","chaos":"хаос","ex":"возв.","items":"предм.","min":"мин"}
 
 
-def translate(text):
+def abbreviate(text,units):
+    """Player's own currency names in English text: only where a unit stands."""
+    return re.sub(r"(?<=\d )(?:div|chaos|ex)\b|\bdiv(?=/h\b)|(?<=\()div(?=\))",lambda m:units[m[0]],text)
+
+
+def translate(text,units=None):
+    units={**UNITS,**units,"div/h":units["div"]+"/ч"} if units else UNITS
+    shorten=lambda s:re.sub(r"\b(div/h|div|chaos|ex|items|min)\b",lambda m:units[m[0]],s)
     if text in RU:
-        return RU[text]
+        return shorten(RU[text])
     if text in CATEGORIES:
         return CATEGORIES[text]
     text=re.sub(r"(\d+(?:\.\d+)?)\s*(s|min|h) old",lambda m:m[1]+" "+{"s":"с","min":"мин","h":"ч"}[m[2]]+" назад",text)
@@ -97,7 +104,7 @@ def translate(text):
     text=re.sub(r"Reading stack counts \((\d+) items\)…",r"Подсчёт стопок (\1)…",text)
     text=PHRASES.sub(lambda m:RU[m[0]],text)
     text=CATS.sub(lambda m:CATEGORIES[m[0]],text)
-    return re.sub(r"\b(div/h|div|chaos|ex|items|min)\b",lambda m:UNITS[m[0]],text)
+    return shorten(text)
 
 
 def friendly_error(detail):

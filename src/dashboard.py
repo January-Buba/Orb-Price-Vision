@@ -345,8 +345,14 @@ class Dashboard:
         ocr_lang.current(["auto","ru","en"].index(c["ocr_lang"]))
         ocr_lang.pack(side="left")
         label(m,t("Для нового профиля введите имя и сохраните. Выбор из списка сразу загрузит профиль.","Enter a new name to save a profile. Selecting a saved name loads it immediately."),9,SOFT)
-        options=row(m,PANEL,pady=12)
         variables={}
+        short=row(m,pady=(8,0))
+        label(short,t("Сокращения в ценах","Price abbreviations"),side="left")
+        for k,title in (("short_chaos",t("Хаос","Chaos")),("short_exalted",t("Возв.","Exalted")),("short_divine",t("Бож.","Divine"))):
+            label(short,title,10,SOFT,side="left",padx=(12,6))
+            variables[k]=tk.StringVar(value=c[k])
+            field(short,variables[k],6)
+        options=row(m,PANEL,pady=12)
         for i,(k,title) in enumerate([
             ("live_scan",t("Автоскан раз в 1,5 с","Auto-scan every 1.5 s")),
             ("compact",t("Компактная панель","Compact panel")),("locked",t("Закрепить панель","Lock panel")),
@@ -412,8 +418,14 @@ class Dashboard:
             ocr=label_lang+"   •   "+(", ".join(available) if installed else t("установите распознавание текста в Windows","install Windows OCR"))
         except Exception as exc:
             ocr=t("Компонент недоступен","Component unavailable")
+        from stash_scan import _load_manifest
+        manifest=_load_manifest() or {}
+        icons=str(len(manifest.get("items",{})))
+        if manifest.get("missing"):
+            icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
         for title,text in [("Orb Price Vision","1.2.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
+                           (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:
             line=row(box,padx=15,pady=7)
             label(line,title,10,SOFT,side="left").config(width=22)
@@ -426,6 +438,7 @@ class Dashboard:
         bar=row(self.main)
         button(bar,t("Папка данных","Data folder"),lambda:os.startfile(storage.HOME))
         button(bar,t("Проверить оверлей","Test overlay"),self.loot_panel)
+        button(row(self.main),t("Проверить вкладку","Check tab"),self.check_tab)
 
     def estimate(self,name):
         from tkinter import simpledialog
@@ -451,7 +464,7 @@ class Dashboard:
         if not values:
             return
         try:
-            median,low=compare(values,self.ninja._cache.rates if self.ninja._cache else {})
+            median,low=compare(values,self.ninja._cache.rates if self.ninja._cache else {},self.units())
         except ValueError as exc:
             messagebox.showerror(self.tr("Торговля","Trade"),self.local(str(exc)),parent=self.win)
             return
