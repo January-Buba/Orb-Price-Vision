@@ -35,6 +35,25 @@ def game_window():
     return hwnd
 
 
+def program_path(hwnd):
+    """Full path of the program that owns a window."""
+    k=c.WinDLL("kernel32",use_last_error=True)
+    k.OpenProcess.restype=w.HANDLE
+    pid=w.DWORD()
+    u.GetWindowThreadProcessId(w.HWND(hwnd),c.byref(pid))
+    process=w.HANDLE(k.OpenProcess(0x1000,False,pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        raise c.WinError(c.get_last_error())
+    try:
+        name=c.create_unicode_buffer(32768)
+        size=w.DWORD(len(name))
+        if not k.QueryFullProcessImageNameW(process,0,name,c.byref(size)):
+            raise c.WinError(c.get_last_error())
+        return name.value
+    finally:
+        k.CloseHandle(process)
+
+
 def game_active():
     title = c.create_unicode_buffer(512)
     u.GetWindowTextW(u.GetForegroundWindow(), title, len(title))

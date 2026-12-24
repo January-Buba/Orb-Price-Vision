@@ -92,6 +92,9 @@ def ritual_grid(img):
             continue
         cx=(x0+x1)*shrink/2
         cy=(y0+y1)*shrink/2
+        # Stash and other side panels have the same cells, but their plate is at the very top (.065h, Favours .14h).
+        if w>h*1.4 and cy<.12*h:
+            continue
         pitch=h*70/1440 if w>h*1.4 else min(w/14,h/14)
         if cx<5.4*pitch or cx+5.4*pitch>w:
             continue

@@ -2,9 +2,12 @@ import json
 import math
 from pathlib import Path
 import storage
+import map_info
+import theme
+import re
 from overlay import DEFAULT_CONFIG, CONFIG_PATH, sanitize_hotkeys
 
-DEFAULT_CONFIG.update(network=False,ocr_lang="auto",live_scan=True,short_chaos="C",short_exalted="Ex",short_divine="Div")
+DEFAULT_CONFIG.update(network=False,ocr_lang="auto",live_scan=True,live_ritual=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],theme=theme.DEFAULT,accent="")
 PROFILES = storage.HOME / "profiles.json"
 
 
@@ -20,6 +23,17 @@ def clean(data):
         cfg[k] = cfg[k].strip()[:64] or DEFAULT_CONFIG[k]
     for k in ("short_chaos","short_exalted","short_divine"):
         cfg[k] = "".join(cfg[k].split())[:8] or DEFAULT_CONFIG[k]
+    cfg["map_hidden"] = [k for k in map_info.MODS if k in cfg["map_hidden"]]
+    cfg["map_levels"] = {k:v for k,v in cfg["map_levels"].items() if k in map_info.MODS and type(v) is int and v in map_info.LEVELS}
+    if cfg["theme"] not in theme.PALETTES:
+        cfg["theme"] = theme.DEFAULT
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}",cfg["accent"]):
+        cfg["accent"] = ""
+    area = cfg["map_area"]
+    if len(area)!=4 or not all(type(v) in (int,float) and 0<=v<=1 for v in area) or min(area[2:])<.01 or area[0]+area[2]>1.001 or area[1]+area[3]>1.001:
+        cfg["map_area"] = []
+    if len(cfg["map_pos"])!=2 or not all(type(v) in (int,float) and 0<=v<=1 for v in cfg["map_pos"]):
+        cfg["map_pos"] = []
     if cfg["ocr_lang"] not in ("auto","ru","en"):
         cfg["ocr_lang"]="auto"
     if cfg["lang"] not in ("ru", "en"):

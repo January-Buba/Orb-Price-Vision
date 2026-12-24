@@ -2,7 +2,7 @@
 import logging
 import re
 import threading
-from theme import BG,SIDE,PANEL,FIELD,INK,SOFT,MINT,ACCENT
+import theme
 import time
 from queue import SimpleQueue
 import numpy as np
@@ -119,11 +119,11 @@ class Analyzer:
         self.price_cache=None
         self.retry=0
 
-    def analyze(self,img,client):
+    def analyze(self,img,client,ritual=True):
         price=client._cache
         if not price:
             return
-        grid=panels.ritual_grid(img)
+        grid=panels.ritual_grid(img) if ritual else None
         if grid:
             x,y,dx,dy=grid
             region=(round(x),round(y),round(x+12*dx),round(y+10*dy))
@@ -200,7 +200,7 @@ class LiveView(LabelOverlay):
                     if item["estimate"]:
                         text=app.tr("от ","from ")+text
                     glyphs.append((min(w-135*scale,x+width+12*scale),y+height*.72,text,
-                                   ACCENT,round(13*scale),"left"))
+                                   theme.ACCENT,round(13*scale),"left"))
         self.live_geometry=(ox,oy,w,h)
         self.draw(glyphs)
         if not grid:
@@ -221,14 +221,14 @@ class LiveView(LabelOverlay):
         bottom=top+(len(rows)+1)*row_h
         def box(x0,y0,x1,y1,color):
             c.create_rectangle(x0,y0,x1,y1,fill=color,outline="")
-        def text(x,y,value,anchor="w",color=INK,bold=False):
+        def text(x,y,value,anchor="w",color=theme.INK,bold=False):
             return c.create_text(x,y,text=value,anchor=anchor,fill=color,
                 font=("Segoe UI",-min(row_h-4,round(15*scale)),"bold" if bold else "normal"))
-        box(left-5,top-5,right+5,bottom+5,BG)
-        box(left,top,right,top+row_h,"#243053")
-        box(left,top,right,top+2,ACCENT)
+        box(left-5,top-5,right+5,bottom+5,theme.BG)
+        box(left,top,right,top+row_h,theme.SELECT)
+        box(left,top,right,top+2,theme.ACCENT)
         text(left+14*scale,top+row_h/2,title,bold=True)
-        text(right-14*scale,top+row_h/2,app.tr("Цена ↓","Price ↓"),"e",ACCENT,True)
+        text(right-14*scale,top+row_h/2,app.tr("Цена ↓","Price ↓"),"e",theme.ACCENT,True)
         if self.currency is None:
             try:
                 with Image.open(icons.ICONS_DIR/"exalted-orb.webp") as icon:
@@ -239,15 +239,15 @@ class LiveView(LabelOverlay):
         for i,(coord,item) in enumerate(rows):
             y0=top+row_h*(i+1)
             cy=y0+row_h/2
-            box(left,y0,right,y0+row_h,"#143236" if not i else SIDE if i%2 else PANEL)
+            box(left,y0,right,y0+row_h,theme.BEST if not i else theme.SIDE if i%2 else theme.PANEL)
             if not i:
-                box(left,y0,left+3,y0+row_h,MINT)
-            box(left+8*scale,cy-row_h*.31,left+46*scale,cy+row_h*.31,FIELD)
-            text(left+27*scale,cy,coord,"center",ACCENT,True)
+                box(left,y0,left+3,y0+row_h,theme.MINT)
+            box(left+8*scale,cy-row_h*.31,left+46*scale,cy+row_h*.31,theme.FIELD)
+            text(left+27*scale,cy,coord,"center",theme.ACCENT,True)
             name=app.item_title(item["name"])
             if item["count"]>1 or item["name"].startswith("Omen of "):
                 name=f'{item["count"]}× '+name
-            name_id=text(left+56*scale,cy,name,color=MINT if not i else INK)
+            name_id=text(left+56*scale,cy,name,color=theme.MINT if not i else theme.INK)
             if self.currency and rates.get("exalted"):
                 value=f'{item["total"]*rates["exalted"]:.2f}'
                 if app.cfg["lang"]=="ru":
@@ -257,7 +257,7 @@ class LiveView(LabelOverlay):
             else:
                 value=app.local(format_price(item["total"],rates))
                 end=right-9*scale
-            price_id=text(end,cy,value,"e",MINT if not i else INK,not i)
+            price_id=text(end,cy,value,"e",theme.MINT if not i else theme.INK,not i)
             while len(name)>3 and c.bbox(name_id)[2]>c.bbox(price_id)[0]-6:
                 name=name[:-1]
                 c.itemconfigure(name_id,text=name+"…")
@@ -308,7 +308,7 @@ class LiveScan:
                 with desktop.hidden_from_capture(ours):
                     img=ImageGrab.grab(bbox=(x,y,x+w,y+h),all_screens=True,include_layered_windows=False)
                 if game_rect()==area and epoch==self.epoch:
-                    result=self.reader.analyze(img if img.mode=="RGB" else img.convert("RGB"),client)
+                    result=self.reader.analyze(img if img.mode=="RGB" else img.convert("RGB"),client,self.app.cfg["live_ritual"])
         except Exception:
             logging.exception("Live panel scan")
         finally:
@@ -347,6 +347,6 @@ class LiveScan:
         if self.thread is None:
             self.thread=threading.Thread(target=self.consume,name="opv-scan",daemon=True)
             self.thread.start()
-        ours=[v._hwnd() for v in (self.view,app.labels) if v.win is not None]
+        ours=[v._hwnd() for v in (self.view,app.labels) if v.win is not None]+(app.watch.handles() if hasattr(app,"watch") else [])
         self.jobs.put((area,self.epoch,app.ninja,ours))
 
