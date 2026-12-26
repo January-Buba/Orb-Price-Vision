@@ -1,8 +1,8 @@
 # Orb Price Vision
 
-Локальный помощник для Path of Exile 2 на Windows x64, версия 1.2.0. Показывает ориентировочную стоимость предметов и наград, ведёт учёт добычи по картам. Основан на Exalt Eye под лицензией MIT. Это независимый проект. GGG его не одобряла и не гарантирует безопасность от блокировок.
+Локальный помощник для Path of Exile 2 на Windows x64, версия 1.2.1. Показывает ориентировочную стоимость предметов и наград, ведёт учёт добычи по картам. Это независимый проект. GGG его не одобряла и не гарантирует безопасность от блокировок.
 
-[Скачать для Windows x64](https://github.com/January-Buba/Orb-Price-Vision/releases/latest) · [Рынок](screenshots/market.png) · [Награды Ритуала](screenshots/ritual.png)
+[Скачать для Windows x64](https://github.com/January-Buba/Orb-Price-Vision/releases/latest) · [Условия использования](LICENSE.ru.md) · [Рынок](screenshots/market.png) · [Награды Ритуала](screenshots/ritual.png)
 
 ![Обзор Orb Price Vision](screenshots/overview.png)
 

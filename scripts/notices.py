@@ -4,7 +4,8 @@ import sys
 import zipfile
 
 root=Path(__file__).resolve().parent.parent
-parts=["Orb Price Vision 1.2.0\nDerived from Exalt Eye v0.1-alpha. Modified UI, data, scanning and integrations.\n"+(root/"LICENSE").read_text(),
+parts=["Orb Price Vision 1.2.1\nDerived from Exalt Eye v0.1-alpha. Modified UI, data, scanning and integrations.\n"+(root/"LICENSE").read_text(encoding="utf-8"),
+       (root/"LICENSE.ru.md").read_text(encoding="utf-8"),
        "Russian item name pairs from Kvan7/Exiled-Exchange-2 (a025aeb), additional names from PoE2DB. Orb of Annulment icon from assets.poe.ninja. Game data and artwork © Grinding Gear Games.\n"+(root/"assets/EE2-LICENSE.txt").read_text(),
        "Special stash tab positions from Lailloken/Exile-UI.\n"+(root/"assets/EXILE-UI-LICENSE.txt").read_text(),
        (Path(sys.base_prefix)/"LICENSE.txt").read_text(encoding="utf-8")]

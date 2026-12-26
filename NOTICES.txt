@@ -1,4 +1,4 @@
-Orb Price Vision 1.2.0
+Orb Price Vision 1.2.1
 Derived from Exalt Eye v0.1-alpha. Modified UI, data, scanning and integrations.
 MIT License
 
@@ -21,6 +21,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+# Orb Price Vision · Условия использования
+
+Orb Price Vision — бесплатная программа с открытым исходным кодом.
+Этот документ поясняет [лицензию MIT](LICENSE) на русском языке.
+При расхождениях применяется английский текст лицензии.
+
+## Что разрешено
+
+Вы можете пользоваться программой, изучать и изменять её код, объединять
+его с другими проектами, распространять копии, выдавать сублицензии
+и продавать копии программы.
+
+## Что нужно сохранить
+
+Во все копии программы и её существенных частей включайте уведомление
+об авторских правах и текст разрешения из файла LICENSE.
+Сведения о сторонних компонентах и их лицензиях собраны в [NOTICES.txt](NOTICES.txt).
+
+## Гарантии и ответственность
+
+Программа предоставляется «как есть», без явных или подразумеваемых гарантий.
+Вы используете её на свой риск. Распознавание предметов может давать ошибки,
+а показанные цены могут отличаться от фактических цен сделок.
+
+В пределах, допускаемых применимым законодательством, авторы и правообладатели
+не несут ответственности за претензии, убытки или иной ущерб, связанные
+с программой или её использованием. Это касается, в частности, сбоев,
+потери данных, ошибочных оценок предметов и ограничений игрового аккаунта.
 
 
 Russian item name pairs from Kvan7/Exiled-Exchange-2 (a025aeb), additional names from PoE2DB. Orb of Annulment icon from assets.poe.ninja. Game data and artwork © Grinding Gear Games.
