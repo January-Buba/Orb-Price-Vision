@@ -22,6 +22,7 @@ import screen_scan
 import live_scan
 import map_info
 import map_watch
+import modules
 import stash_layouts
 import tab_check
 import tkinter as tk
@@ -88,6 +89,8 @@ class Vision(Dashboard,Overlay):
         actions={**super()._action_handlers(),"hotkey_map":self.toggle_map}
         def contextual(key,fn):
             def invoke():
+                if not modules.key_works(self.cfg,key):
+                    return
                 game=self.game_active()
                 if game or self.win.focus_displayof() is not None or key=="hotkey_hide":
                     if game:
@@ -100,6 +103,13 @@ class Vision(Dashboard,Overlay):
                     fn()
             return invoke
         return {key:contextual(key,fn) for key,fn in actions.items()}
+
+    def set_module(self,key,on):
+        self.cfg[key]=on
+        preferences.save(self.cfg)
+        if hasattr(self,"live"):
+            self.live.pause()
+            self.watch.move(False)
 
     def clip_action(self):
         if not self._busy:
@@ -384,7 +394,7 @@ class Vision(Dashboard,Overlay):
         import numpy
         result={"numpy":numpy.__version__,"ocr":[lang.language_tag for lang in OcrEngine.available_recognizer_languages],
                 "hotkeys":len(self._hotkey_handles)}
-        for i in range(7):
+        for i in range(8):
             self.render(i)
             self.win.update()
             if "--screens" in sys.argv:

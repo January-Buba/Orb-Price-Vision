@@ -1870,9 +1870,13 @@ class Overlay:
         except (tk.TclError, ValueError):
             self.show("Orb Price Vision", self.tr("Нет нового предмета в буфере", "No new item in clipboard"))
             return
-        waystone = map_info.read(item)
+        waystone = self.cfg["map_mods"] and map_info.read(item)
         if waystone:
             self.show_map(waystone)
+            return
+        if not self.cfg["price_check"]:
+            if before is None:  # asked for with the button, so say why nothing is priced
+                self.show("Orb Price Vision", self.tr("Оценка предметов выключена на вкладке «Модули»", "Item prices are off on the Modules page"))
             return
         self._busy = True
         client, loot = self.ninja, self.loot

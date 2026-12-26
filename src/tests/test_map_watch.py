@@ -50,7 +50,7 @@ def test_only_the_marked_area_is_captured():
 
 
 def test_panel_does_not_depend_on_auto_scan():
-    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3],"live_scan":False},show_current=lambda:None,
+    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3],"map_mods":True},show_current=lambda:None,
                         _scanning=True,_stash_scanning=False)
     watch=map_watch.MapWatch(app)
     watch.results.put((0,{"crit":"85%"}))
@@ -73,7 +73,7 @@ def test_panel_stays_inside_the_game_window():
 
 
 def test_hidden_panel_keeps_reading():
-    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3]},show_current=lambda:None,
+    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3],"map_mods":True},show_current=lambda:None,
                         _scanning=True,_stash_scanning=False)
     watch=map_watch.MapWatch(app)
     watch.toggle()

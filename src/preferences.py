@@ -7,7 +7,7 @@ import theme
 import re
 from overlay import DEFAULT_CONFIG, CONFIG_PATH, sanitize_hotkeys
 
-DEFAULT_CONFIG.update(network=False,ocr_lang="auto",live_scan=True,live_ritual=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],theme=theme.DEFAULT,accent="")
+DEFAULT_CONFIG.update(network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_ritual=True,live_runes=True,map_mods=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],theme=theme.DEFAULT,accent="")
 PROFILES = storage.HOME / "profiles.json"
 
 
@@ -19,6 +19,8 @@ def clean(data):
         value = data.get(k)
         if type(value) is type(v):
             cfg[k] = value
+    if data.get("live_scan") is False:  # before the Modules page one switch stopped both
+        cfg["live_ritual"] = cfg["live_runes"] = False
     for k in ("league", "profile"):
         cfg[k] = cfg[k].strip()[:64] or DEFAULT_CONFIG[k]
     for k in ("short_chaos","short_exalted","short_divine"):

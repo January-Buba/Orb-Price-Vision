@@ -119,7 +119,7 @@ class Analyzer:
         self.price_cache=None
         self.retry=0
 
-    def analyze(self,img,client,ritual=True):
+    def analyze(self,img,client,ritual=True,runes=True):
         price=client._cache
         if not price:
             return
@@ -129,7 +129,7 @@ class Analyzer:
             region=(round(x),round(y),round(x+12*dx),round(y+10*dy))
             kind="ritual"
         else:
-            layout=parchment(img)
+            layout=parchment(img) if runes else None
             if not layout:
                 self.last=None
                 return
@@ -308,7 +308,7 @@ class LiveScan:
                 with desktop.hidden_from_capture(ours):
                     img=ImageGrab.grab(bbox=(x,y,x+w,y+h),all_screens=True,include_layered_windows=False)
                 if game_rect()==area and epoch==self.epoch:
-                    result=self.reader.analyze(img if img.mode=="RGB" else img.convert("RGB"),client,self.app.cfg["live_ritual"])
+                    result=self.reader.analyze(img if img.mode=="RGB" else img.convert("RGB"),client,self.app.cfg["live_ritual"],self.app.cfg["live_runes"])
         except Exception:
             logging.exception("Live panel scan")
         finally:
@@ -317,7 +317,7 @@ class LiveScan:
     def tick(self):
         app=self.app
         self.token=app.root.after(125,self.tick)
-        area=game_rect() if app.cfg["live_scan"] and app.ninja._cache else None
+        area=game_rect() if (app.cfg["live_ritual"] or app.cfg["live_runes"]) and app.ninja._cache else None
         if area!=self.area:
             self.area=area
             self.epoch+=1

@@ -62,6 +62,14 @@ def test_ritual_can_be_switched_off():
         grid.assert_not_called()
 
 
+def test_runes_can_be_switched_off():
+    client=SimpleNamespace(_cache=SimpleNamespace(categories={}))
+    with patch.object(live.panels,"ritual_grid",return_value=None) as grid, patch.object(live,"parchment") as paper:
+        assert live.Analyzer().analyze(Image.new("RGB",(1280,720)),client,runes=False) is None
+        grid.assert_called_once()
+        paper.assert_not_called()
+
+
 def test_render_identity_ignores_classifier_noise_but_tracks_prices():
     item=dict(name="Orb",count=2,total=1.5,rect=(10,20,30,40),score=.88)
     def key(**changes):
@@ -77,7 +85,7 @@ def test_one_missed_frame_does_not_blink():
     omen,belt=slot("Omen",0),slot("Belt",50)
     drawn=[]
     view=SimpleNamespace(win=None,render=lambda app,area,r:drawn.append([m["name"] for m in r[2]]),hide=lambda:drawn.append(None))
-    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"live_scan":True},ninja=SimpleNamespace(_cache=True),
+    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"live_ritual":True,"live_runes":True},ninja=SimpleNamespace(_cache=True),
                         labels=SimpleNamespace(win=None,hide=lambda:None),_scanning=True,_stash_scanning=False,_busy=False)
     scan=live.LiveScan(app)
     scan.view=view
