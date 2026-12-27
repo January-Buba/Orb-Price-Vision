@@ -14,6 +14,9 @@ import screen_scan as sc
 import stash_scan as icons
 from overlay import LabelOverlay,label_specs
 from price_sources import format_price
+from knob import Knob
+import preferences
+import price_floor
 
 INTERVAL=1.5
 
@@ -188,10 +191,15 @@ def only_lost(new,old):
 
 
 class LiveView(LabelOverlay):
+    currency=None
+    table=None   # the reward table inside the game window: x, y, width, height
 
     def render(self,app,area,result):
         _,ox,oy,w,h=area
         kind,grid,slots,rates=result
+        self.table=None
+        if grid:
+            slots=price_floor.over(slots,app.cfg["ritual_floor"],rates)
         scale=max(.7,min(1.6,h/1440))
         glyphs=[]
         if app.cfg["stash_labels"]:
@@ -224,12 +232,17 @@ class LiveView(LabelOverlay):
         from market_art import thumbnail
         self.row_icons=[]
         rows=rows[:limit]
+        height=(len(rows)+2)*row_h
+        if app.cfg["ritual_pos"]:   # moved by the player
+            left=5+min(round(app.cfg["ritual_pos"][0]*w),w-width-10)
+            top=5+min(round(app.cfg["ritual_pos"][1]*h),h-height-10)
         right=left+width
-        bottom=top+(len(rows)+2)*row_h
+        bottom=top+height
+        self.table=[left-5,top-5,width+10,height+10]
         def box(x0,y0,x1,y1,color):
-            c.create_rectangle(x0,y0,x1,y1,fill=color,outline="")
+            c.create_rectangle(x0,y0,x1,y1,fill=color,outline="",tags="table")
         def text(x,y,value,anchor="w",color=theme.INK,bold=False):
-            return c.create_text(x,y,text=value,anchor=anchor,fill=color,
+            return c.create_text(x,y,text=value,anchor=anchor,fill=color,tags="table",
                 font=("Segoe UI",-min(row_h-4,round(15*scale)),"bold" if bold else "normal"))
         box(left-5,top-5,right+5,bottom+5,theme.BG)
         box(left,top,right,top+row_h,theme.SELECT)
@@ -285,9 +298,29 @@ class LiveScan:
         self.due=0
         self.epoch=0
         self.area=None
+        self.knob=Knob(app.root,self.rect,self.move_to,self.keep)
         self.token=app.root.after(500,self.tick)
 
+    def rect(self):
+        if self.shown and self.view.table:
+            x,y,w,h=self.view.table
+            return self.area[1]+x,self.area[2]+y,w,h
+
+    def move_to(self,x,y):
+        _,ox,oy,w,h=self.area
+        table=self.view.table
+        x,y=max(0,min(x-ox,w-table[2])),max(0,min(y-oy,h-table[3]))
+        self.view.canvas.move("table",x-table[0],y-table[1])
+        table[:2]=x,y
+        return ox+x,oy+y
+
+    def keep(self,x,y):
+        _,ox,oy,w,h=self.area
+        self.app.cfg["ritual_pos"]=[round((x-ox)/w,4),round((y-oy)/h,4)]
+        preferences.save(self.app.cfg)
+
     def clear(self):
+        self.knob.hide()
         if self.shown is not None:
             self.view.hide()
             self.shown=None
@@ -307,14 +340,15 @@ class LiveScan:
         while (job:=self.jobs.get()) is not None:
             self.work(*job)
 
-    def work(self,area,epoch,client,ours=()):
+    def work(self,area,epoch,client):
         result=None
         try:
             if game_rect()==area and epoch==self.epoch:
                 _,x,y,w,h=area
-                # Our own price labels cover the icons and would hide them from the next scan.
-                with desktop.hidden_from_capture(ours):
-                    img=ImageGrab.grab(bbox=(x,y,x+w,y+h),all_screens=True,include_layered_windows=False)
+                box=(x,y,x+w,y+h)
+                # Our own windows cover the icons and would hide them from the next scan.
+                with desktop.hidden_from_capture(box):
+                    img=ImageGrab.grab(bbox=box,all_screens=True,include_layered_windows=False)
                 if game_rect()==area and epoch==self.epoch:
                     result=self.reader.analyze(img if img.mode=="RGB" else img.convert("RGB"),client,self.app.cfg["live_ritual"],self.app.cfg["live_runes"])
         except Exception:
@@ -339,6 +373,8 @@ class LiveScan:
                     self.clear()
                 elif result is self.shown or visual_key(result)==visual_key(self.shown):
                     self.missed=False
+                elif self.knob.grip:
+                    pass   # the table is in the player's hand
                 elif only_lost(result,self.shown) and not self.missed:
                     # One bad frame (animated art, cursor on top) must not blink a price away.
                     self.missed=True
@@ -347,6 +383,7 @@ class LiveScan:
                     app.labels.hide()
                     self.view.render(app,area,result)
                     self.shown=result
+        self.knob.tick(desktop.alt_held())
         now=time.monotonic()
         if not area or self.busy or now<self.due or app._scanning or app._stash_scanning or app._busy:
             return
@@ -355,6 +392,5 @@ class LiveScan:
         if self.thread is None:
             self.thread=threading.Thread(target=self.consume,name="opv-scan",daemon=True)
             self.thread.start()
-        ours=[v._hwnd() for v in (self.view,app.labels) if v.win is not None]+(app.watch.handles() if hasattr(app,"watch") else [])
-        self.jobs.put((area,self.epoch,app.ninja,ours))
+        self.jobs.put((area,self.epoch,app.ninja))
 

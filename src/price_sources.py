@@ -134,6 +134,7 @@ class NinjaPrices:
         points=[float(v) if type(v) in (float,int) and math.isfinite(v) else None for v in spark["data"][-7:]]
         if sum(v is not None for v in points)>1:
             self.trends[name.lower()]=points
+    changes: dict = field(default_factory=dict)    # lower name -> price change in 7 days, %
 
     def lookup(self, name: str) -> float | None:
         hit = self.by_name.get(name.strip().lower())
@@ -172,6 +173,12 @@ def price_age_text(fetched_at: float, now: float | None = None) -> str:
     if age < 3600:
         return f"{age / 60:.0f} min old"
     return f"{age / 3600:.1f} h old"
+
+
+def week_change(line: dict) -> float:
+    trend = line.get("sparkline") or line.get("sparkLine") or {}
+    change = trend.get("totalChange")
+    return float(change) if isinstance(change, (int, float)) else 0.0
 
 
 class NinjaClient:
@@ -431,6 +438,7 @@ class NinjaClient:
                     if name.lower() not in out.by_name:
                         out.trend(name,line)
                     out.by_name.setdefault(name.lower(), (float(value), cat))
+                    out.changes.setdefault(name.lower(), week_change(line))
             if rows:
                 out.categories[cat] = sorted(rows, key=lambda r: -r[1])
         for cat in UNIQUE_CATEGORIES:
@@ -448,6 +456,7 @@ class NinjaClient:
                         out.by_name[name.lower()] = (float(value), cat)
                         out.trends.pop(name.lower(),None)
                         out.trend(name,line)
+                        out.changes[name.lower()] = week_change(line)
             if rows:
                 out.categories[cat] = sorted(rows, key=lambda r: -r[1])
         if not out.by_name:
@@ -466,6 +475,7 @@ class NinjaClient:
                         if name.lower() in self._cache.trends:
                             out.trends.setdefault(name.lower(),self._cache.trends[name.lower()])
             out.rates = out.rates or self._cache.rates
+            out.changes = {**self._cache.changes, **out.changes}
         self.previous=self._cache
         self._cache = out
         try:

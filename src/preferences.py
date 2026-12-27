@@ -3,12 +3,19 @@ import math
 from pathlib import Path
 import storage
 import map_info
+import price_floor
+import coins
 import theme
 import re
 from overlay import DEFAULT_CONFIG, CONFIG_PATH, sanitize_hotkeys
 
-DEFAULT_CONFIG.update(guest_trade=True,network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_runes=True,map_mods=True,live_ritual=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],theme=theme.DEFAULT,accent="")
+DEFAULT_CONFIG.update(guest_trade=True,army_auto=False,network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_ritual=True,live_runes=True,map_mods=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],stash_floor=0,stash_floors=price_floor.FLOORS,stash_per_unit=False,stash_glow=[5,"div"],trend_from=30,ritual_floor=[0,"chaos"],ritual_pos=[],bar_pos=[],price_style="text",deals=True,welcomed=False,theme=theme.DEFAULT,accent="")
 PROFILES = storage.HOME / "profiles.json"
+
+
+def limit(value):
+    """[amount, currency]"""
+    return isinstance(value,list) and len(value)==2 and type(value[0]) in (int,float) and 0<=value[0]<=1e6 and value[1] in price_floor.CURRENCIES
 
 
 def clean(data):
@@ -42,15 +49,29 @@ def clean(data):
     area = cfg["map_area"]
     if len(area)!=4 or not all(type(v) in (int,float) and 0<=v<=1 for v in area) or min(area[2:])<.01 or area[0]+area[2]>1.001 or area[1]+area[3]>1.001:
         cfg["map_area"] = []
-    if len(cfg["map_pos"])!=2 or not all(type(v) in (int,float) and 0<=v<=1 for v in cfg["map_pos"]):
-        cfg["map_pos"] = []
+    for k in ("map_pos","ritual_pos","bar_pos"):
+        if len(cfg[k])!=2 or not all(type(v) in (int,float) and 0<=v<=1 for v in cfg[k]):
+            cfg[k] = []
+    if "price_style" not in data and cfg.get("currency_icons"): cfg["price_style"]="icon"
+    if cfg["price_style"] not in coins.STYLES:
+        cfg["price_style"] = "text"
+    cfg["currency_icons"]=cfg["price_style"]!="text"
+    for k in ("stash_glow","ritual_floor"):
+        if not limit(cfg[k]):
+            cfg[k] = DEFAULT_CONFIG[k]
+    if len(cfg["stash_floors"])!=len(price_floor.FLOORS) or not all(limit(v) and v[0] for v in cfg["stash_floors"]):
+        cfg["stash_floors"] = DEFAULT_CONFIG["stash_floors"]
+    if "welcomed" not in data:  # settings from before the first-run page belong to a player who needs none
+        cfg["welcomed"] = bool(data)
+    if not 0<=cfg["stash_floor"]<=len(price_floor.FLOORS):
+        cfg["stash_floor"] = 0
     if cfg["ocr_lang"] not in ("auto","ru","en"):
         cfg["ocr_lang"]="auto"
     if cfg["lang"] not in ("ru", "en"):
         cfg["lang"] = "ru"
     if len(cfg["position"]) != 2 or not all(type(x) is int and abs(x)<100000 for x in cfg["position"]):
         cfg["position"] = []
-    for k, lo, hi in (("opacity", .4, 1.), ("size", 8, 18), ("label_timeout_seconds", 0, 3600), ("ninja_ttl_seconds", 120, 300)):
+    for k, lo, hi in (("opacity", .4, 1.), ("size", 8, 18), ("label_timeout_seconds", 0, 3600), ("trend_from", 0, 1000), ("ninja_ttl_seconds", 120, 300)):
         val = cfg[k]
         cfg[k] = max(lo, min(hi,val)) if math.isfinite(val) else DEFAULT_CONFIG[k]
     grid = data.get("stash_grid")

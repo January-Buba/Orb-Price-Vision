@@ -9,14 +9,31 @@ run_key = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 u.SetWindowDisplayAffinity.argtypes = [w.HWND, w.DWORD]
+EnumProc = c.WINFUNCTYPE(w.BOOL, c.c_void_p, w.LPARAM)
+
+
+def own_windows(box=None):
+    """Every visible window of this program that touches box (screen coordinates)."""
+    found=[]
+    def visit(hwnd,_):
+        pid,r=w.DWORD(),w.RECT()
+        u.GetWindowThreadProcessId(w.HWND(hwnd),c.byref(pid))
+        if pid.value==me and u.IsWindowVisible(w.HWND(hwnd)) and u.GetWindowRect(w.HWND(hwnd),c.byref(r)):
+            if box is None or r.left<box[2] and r.right>box[0] and r.top<box[3] and r.bottom>box[1]:
+                found.append(hwnd)
+        return True
+    me=c.windll.kernel32.GetCurrentProcessId()
+    u.EnumWindows(EnumProc(visit),0)
+    return found
 
 
 @contextmanager
-def hidden_from_capture(handles):
-    """Keep our own windows out of one screen grab; they stay visible to the player.
+def hidden_from_capture(box=None):
+    """Keep all our windows out of one screen grab; they stay visible to the player.
 
     Only for the moment of the grab, so screenshots and recordings still show
     the prices. Needs Windows 10 2004+; older versions capture them as before."""
+    handles=own_windows(box)
     try:
         for hwnd in handles:
             u.SetWindowDisplayAffinity(hwnd, 0x11)  # WDA_EXCLUDEFROMCAPTURE
@@ -26,6 +43,10 @@ def hidden_from_capture(handles):
     finally:
         for hwnd in handles:
             u.SetWindowDisplayAffinity(hwnd, 0)
+
+
+def alt_held():
+    return bool(u.GetAsyncKeyState(0x12)&0x8000)
 
 
 def game_window():

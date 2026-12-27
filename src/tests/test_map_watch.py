@@ -41,10 +41,10 @@ def test_only_the_marked_area_is_captured():
     with patch.object(map_watch.ImageGrab,"grab",return_value=Image.new("RGB",(640,432))) as grab, \
          patch.object(map_watch.sc,"ocr_image_boxes",return_value=[("Монстры бронированы",5,5,200,20)]):
         with patch.object(map_watch,"game_rect",return_value=None):
-            watch.work(area,box,0,())
+            watch.work(area,box,0)
         grab.assert_not_called()
         with patch.object(map_watch,"game_rect",return_value=area):
-            watch.work(area,box,0,())
+            watch.work(area,box,0)
     assert grab.call_args.kwargs["bbox"]==(2020,194,2660,626)
     assert [watch.results.get() for _ in range(2)]==[(0,{}),(0,{"armoured":""})]
 
@@ -70,6 +70,41 @@ def test_panel_stays_inside_the_game_window():
     assert preferences.clean({"map_pos":[.5,0]})["map_pos"]==[.5,0]
     for bad in ([.5],[-1,0],["a",0],[float("nan"),0]):
         assert preferences.clean({"map_pos":bad})["map_pos"]==[]
+
+
+def test_alt_shows_the_icon_that_drags_the_panel():
+    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3],"map_mods":True,"map_pos":[]},
+                        show_current=lambda:None,_scanning=True,_stash_scanning=False)
+    watch=map_watch.MapWatch(app)
+    area=(1,100,50,2000,1000)
+    with patch.object(map_watch,"game_rect",return_value=area), patch.object(watch,"draw"), \
+         patch.object(map_watch.desktop,"alt_held",side_effect=(True,False)), patch.object(watch.knob,"tick") as tick:
+        watch.tick()
+        watch.tick()
+        watch.moving=True   # the whole panel can be dragged already
+        watch.tick()
+    assert [c.args[0] for c in tick.call_args_list]==[True,False,False]
+
+    def window(width):
+        win=SimpleNamespace(at=[],on={},config=lambda **k:None,winfo_reqwidth=lambda:width,winfo_width=lambda:width,winfo_reqheight=lambda:20,
+                            winfo_height=lambda:20,winfo_rootx=lambda:600,winfo_rooty=lambda:250,destroy=lambda:None)
+        win.geometry,win.bind=win.at.append,win.on.__setitem__
+        return win
+    win,icon=window(200),window(30)
+    watch.win,watch.game,watch.knob.win=win,area,icon
+    watch.knob.hold(icon)
+    mouse=lambda x,y:SimpleNamespace(x_root=x,y_root=y)
+    with patch.object(preferences,"save") as save:
+        icon.on["<ButtonPress-1>"](mouse(790,260))
+        icon.on["<B1-Motion>"](mouse(890,360))
+        icon.on["<ButtonRelease-1>"](mouse(890,360))
+        assert win.at[-1]=="+700+350" and icon.at[-1]=="+870+350"
+        assert app.cfg["map_pos"]==[.3,.3] and watch.knob.grip is None
+        icon.on["<ButtonPress-1>"](mouse(790,260))
+        watch.win=None   # the panel went away under the mouse
+        icon.on["<ButtonRelease-1>"](mouse(800,300))
+    save.assert_called_once()
+    assert watch.knob.grip is None
 
 
 def test_hidden_panel_keeps_reading():

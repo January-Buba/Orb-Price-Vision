@@ -130,7 +130,7 @@ class FakeLabels:
     def hide(self):
         self.hidden += 1
 
-    def draw(self, specs, unrecognized=(), totals=()):
+    def draw(self, specs, unrecognized=(), totals=(), frames=()):
         self.drawn.append((specs, unrecognized, totals))
 
 

@@ -12,7 +12,9 @@ PRICE = re.compile(r"(?<=\d )(div|chaos|ex)\b")
 
 
 def game_text(app, text):
-    if app.cfg.get("currency_icons"):
+    if app.cfg.get("price_style")=="both":
+        text=PRICE.sub(lambda m: MARKS[m[0]]+" "+m[0],text)
+    elif app.cfg.get("currency_icons") or app.cfg.get("price_style")=="icon":
         text = PRICE.sub(lambda m: MARKS[m[0]], text)
     return app.local(text)
 
