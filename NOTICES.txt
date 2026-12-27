@@ -1,4 +1,4 @@
-Orb Price Vision 1.5.2
+Orb Price Vision 1.6.0
 Derived from Exalt Eye v0.1-alpha. Modified UI, data, scanning and integrations.
 MIT License
 

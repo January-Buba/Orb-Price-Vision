@@ -9,6 +9,7 @@ import preferences
 import storage
 import desktop
 import lexicon
+import market_filter
 import map_info
 import game_log
 import modules
@@ -93,6 +94,11 @@ class Dashboard:
         self.query = tk.StringVar()
         self.category = tk.StringVar(value="∗")
         self.favorite_only = False
+        self.price_min=tk.StringVar()
+        self.price_max=tk.StringVar()
+        self.price_unit="divine"
+        for var in (self.price_min,self.price_max):
+            var.trace_add("write",self.queue_search)
         self.desc = True
         self.sort_column = 2
         self.search_job=None
@@ -181,7 +187,7 @@ class Dashboard:
             b.config(anchor="w",compound="left",pady=8,font=("Segoe UI Semibold",11))
             b.bind("<Enter>",lambda e:e.widget.config(bg=theme.HOVER,fg=theme.INK))
             b.bind("<Leave>",lambda e,i=i:self.highlight(i))
-        label(side,"  v1.5.2    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
+        label(side,"  v1.6.0    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
         button(side,t("В трей","To tray"),self.to_tray,side="bottom",fill="x",padx=12)
         button(side,t("Горячие клавиши","Hotkeys"),self.settings_panel,side="bottom",fill="x",padx=12,pady=8)
         self.host=tk.Frame(self.win,bg=theme.BG)
@@ -220,7 +226,7 @@ class Dashboard:
                 self.refresh_home()
             else:
                 self.tree,self.note,self.results,self.desc,self.sort_column=self.market_state
-                if self.market_snapshot is not self.ninja._cache or self.market_query!=self.query.get():
+                if self.market_snapshot is not self.ninja._cache or self.last_criteria!=self.market_criteria():
                     self.populate()
         else:
             self.main=tk.Frame(self.host,bg=theme.BG)
@@ -445,6 +451,22 @@ class Dashboard:
             self.populate()
         cat.bind("<<ComboboxSelected>>",choose)
         button(bar,t("★ Только избранное","★ Favourites"),self.toggle_filter,self.favorite_only,padx=0)
+        prices=row(self.main,pady=(9,0))
+        units=("divine","chaos","exalted")
+        label(prices,t("Цена от","Price from"),side="left",padx=(0,8))
+        field(prices,self.price_min,8)
+        label(prices,t("до","to"),side="left",padx=8)
+        field(prices,self.price_max,8)
+        currency=ttk.Combobox(prices,state="readonly",width=20,values=[
+            t("Божественная сфера","Divine Orb"),t("Сфера хаоса","Chaos Orb"),
+            t("Сфера возвышения","Exalted Orb")])
+        currency.current(units.index(self.price_unit))
+        currency.pack(side="left",padx=8)
+        def change_unit(_):
+            self.price_unit=units[currency.current()]
+            self.populate()
+        currency.bind("<<ComboboxSelected>>",change_unit)
+        button(prices,t("Сбросить всё","Reset all"),self.reset_market,side="right",padx=0)
         self.note=label(self.main,"",9,theme.SOFT,pady=(10,0))
         self.table((t("Предмет","Item"),t("Категория","Category"),t("Цена","Price")))
         self.market_chart=tk.Canvas(self.main,bg=theme.PANEL,highlightthickness=0,height=60)
@@ -482,6 +504,18 @@ class Dashboard:
             else:
                 text+=self.tr("   ·   Нет истории цен","   ·   No price history")
         c.create_text(14,30,anchor="w",fill=theme.INK,text=text,font=("Segoe UI",10,"bold"))
+
+    def reset_market(self):
+        for var in (self.query,self.price_min,self.price_max):
+            var.set("")
+        if self.search_job:
+            self.win.after_cancel(self.search_job)
+            self.search_job=None
+        self.price_unit="divine"
+        self.category.set("∗")
+        self.favorite_only=False
+        self.cached.pop(1,None)
+        self.render()
 
     def toggle_filter(self):
         self.cached.pop(1,None)
@@ -648,6 +682,10 @@ class Dashboard:
                            f"Showing {on} of {len(total)}\nDouble click or Space to exclude or restore, 0–4 for danger"))
         self.show_current()
 
+    def market_criteria(self):
+        return (lexicon.fold(self.query.get()),self.category.get(),self.price_min.get(),
+                self.price_max.get(),self.price_unit,self.favorite_only)
+
     def populate(self):
         if self.page==5:
             self.populate_mods()
@@ -658,12 +696,21 @@ class Dashboard:
         self.market_snapshot=n._cache
         rates=self.market_snapshot.rates if self.market_snapshot else {}
         stars=set(storage.read(self.favorites(),[]))
-        self.market_query=self.query.get()
-        q=lexicon.fold(self.market_query)
-        cat=self.category.get()
-        rows=[(name,c,v) for c,items in (self.market_snapshot.categories if self.market_snapshot else {}).items()
-              if cat in ("∗",c) for name,v in items if (not q or lexicon.matches(q,name)) and (not self.favorite_only or name in stars)]
-        self.note.config(text=f"{len(rows)}   /   "+t("Поиск по названию • Двойной щелчок — в избранное","Search by name • Double click to toggle favourite")+"    /    "+self.local(n.age_text()))
+        criteria=self.market_criteria()
+        q,cat=criteria[:2]
+        changed=criteria!=getattr(self,"last_criteria",None)
+        self.last_criteria=criteria
+        try:
+            limits=market_filter.bounds(*criteria[2:5],rates)
+            rows=list(market_filter.select(self.market_snapshot.categories if self.market_snapshot else {},
+                                           q,cat,stars,self.favorite_only,limits))
+            self.note.config(fg=theme.SOFT,text=f"{len(rows)}   ·   "+t("Поиск по словам RU/EN • Двойной щелчок — в избранное","RU/EN keyword search • Double click to toggle favourite")+"    ·    "+self.local(n.age_text()))
+        except ValueError as exc:
+            rows=[]
+            errors={"number":t("Введите неотрицательную цену, например 0,5","Enter a non-negative price, for example 0.5"),
+                    "order":t("Минимум превышает максимум","Minimum exceeds maximum"),
+                    "rate":t("Нет курса этой сферы. Обновите цены или выберите божественные сферы.","Rate unavailable. Refresh prices or choose Divine Orbs.")}
+            self.note.config(fg=theme.ACCENT,text=errors[str(exc)])
         self.results=sorted(rows,key=lambda a:lexicon.fold(self.item_title(a[0])) if self.sort_column==0 else self.local(a[1]) if self.sort_column==1 else a[2],reverse=self.desc)
         self.market_state=self.tree,self.note,self.results,self.desc,self.sort_column
         scroll=self.tree.yview()[0] if self.tree.get_children() else 0
@@ -673,12 +720,19 @@ class Dashboard:
         categories={c:self.local(c) for c in {r[1] for r in rows}}
         for i,(name,c,val) in enumerate(self.results):
             fav=name in stars
-            number,sep,unit=format_price(val,rates).partition(" ")
-            price=number+sep+units.get(unit,unit)
+            if limits!=(None,None):
+                unit={"divine":"div","chaos":"chaos","exalted":"ex"}[self.price_unit]
+                number=f"{val*rates.get(self.price_unit,1):.6g}" if unit!="div" else f"{val:.6g}"
+                if self.cfg["lang"]=="ru":
+                    number=number.replace(".",",")
+                price=number+" "+units.get(unit,unit)
+            else:
+                number,sep,unit=format_price(val,rates).partition(" ")
+                price=number+sep+units.get(unit,unit)
             self.tree.insert("","end",iid=str(i),
                              values=(("★  " if fav else "")+self.item_title(name),categories[c],price),
                              tags=("odd" if i%2 else "", "gold" if fav else ""))
-        if scroll and not q:
+        if scroll and not changed and not q:
             self.tree.yview_moveto(scroll)
         self.market_trend()
         self.art_cache.populate(self.tree,self.results,self.ninja)
@@ -788,7 +842,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","1.5.2   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","1.6.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:

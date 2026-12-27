@@ -62,6 +62,25 @@ for query in ("хаос","chaos"):
     app.root.after(150,app.root.quit)
     app.root.mainloop()
     assert app.tree.item("0","values")==("Сфера хаоса","Валюта","1.0 "+app.cfg["short_chaos"])
+app.query.set("orb сфера")
+app.price_unit="exalted"
+app.price_min.set("15,0")
+app.price_max.set("15")
+app.populate()
+assert [r[0] for r in app.results]==["Chaos Orb"]
+assert app.tree.item("0","values")[2]=="15 "+app.cfg["short_exalted"]
+app.price_max.set("300")
+app.render(0)
+app.win.update()
+app.render(1)
+assert len(app.results)==2
+app.price_max.set("15")
+app.price_min.set("16")
+app.populate()
+assert not app.results and "Минимум" in app.note["text"]
+app.reset_market()
+app.win.update()
+assert len(app.results)==2 and app.price_unit=="divine" and not app.query.get()
 market=app.tree
 nav=app.nav[0]
 for page in (5,0,1):
