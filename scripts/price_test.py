@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"src"))
 folder=tempfile.TemporaryDirectory(prefix="Orb Price Vision RU ")
-os.environ["EXALT_VISION_HOME"]=folder.name
+os.environ["ORB_PRICE_VISION_HOME"]=folder.name
 import main
 from price_sources import NinjaPrices
 

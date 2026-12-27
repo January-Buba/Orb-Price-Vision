@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"src"))
 folder=tempfile.TemporaryDirectory(prefix="Orb Price Vision QA ")
-os.environ["EXALT_VISION_HOME"]=folder.name
+os.environ["ORB_PRICE_VISION_HOME"]=folder.name
 import main
 import preferences
 import storage
@@ -136,9 +136,15 @@ app.cfg.update(guest_trade=True,network=True)
 app.game_active=lambda:True
 app.win.withdraw()
 with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.market.find",return_value=((sample_quote,),False)) as lookup,patch("webbrowser.open") as browser:
-    app.read_item(-1)
-    app.root.after(350,app.root.quit)
-    app.root.mainloop()
+    import ctypes
+    user=ctypes.windll.user32
+    with patch.object(user,"GetClipboardSequenceNumber",side_effect=[11]*12+[12,12]), \
+         patch.object(user,"GetAsyncKeyState",return_value=0),patch.object(user,"GetOpenClipboardWindow",return_value=0), \
+         patch.object(user,"IsClipboardFormatAvailable",return_value=1),patch.object(keyboard,"send") as send:
+        app._action_handlers()["hotkey_price_check"](11)
+        app.root.after(650,app.root.quit)
+        app.root.mainloop()
+        send.assert_called_once_with([29,46])
     view=app._trade_view
     assert lookup.call_count==1 and lookup.call_args.args[2]=={"explicit.stat_3299347043":90}
     assert not browser.called and not app.win.winfo_ismapped() and not app.trade_btn.winfo_ismapped()
@@ -198,6 +204,16 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     app.root.update()
     app._trade_view.browse(6)
     app.root.update()
+    app.hide()
+    # A peer application already copied the item between E down and E up.
+    with patch.object(user,"GetClipboardSequenceNumber",return_value=82), \
+         patch.object(user,"GetOpenClipboardWindow",return_value=0),patch.object(user,"IsClipboardFormatAvailable",return_value=1), \
+         patch.object(keyboard,"send") as send,patch.object(app.root,"clipboard_get",return_value=own) as clip:
+        app._action_handlers()["hotkey_price_check"](81)
+        app.root.update()
+        send.assert_not_called()
+        clip.assert_called_once()
+        assert isinstance(app._trade_view,TradeHUD)
     app.hide()
     tablet=TradeHUD(app,parse_item('Класс предмета: Плитки\nРедкость: Редкий\nЖуткая печать\nПлитка Бездны\n--------\nУровень предмета: 80\n--------\nДобавляет Бездны на карту\nОсталось зарядов - 5\n--------\n17% увеличение редкости монстров на карте\n10% увеличение эффективности монстров\nБездны на карте с увеличенным на 15% шансом могут привести к Глубинам Бездны\nБездны на карте порождают увеличенное на 25% количество монстров\n'))
     tablet.open()
@@ -286,8 +302,11 @@ with patch.object(live_scan,"game_rect",return_value=area),patch.object(army_fie
         app.root.after(200,wait_scan)
         app.root.mainloop()
         assert any("E8" in canvas.itemcget(i,"text") for i in canvas.find_all() if canvas.type(i)=="text")
-        app.hide()
+        app.tools.clear_temple.invoke()
         app.root.update()
+        assert not hasattr(app,"temple_seen") and not app.temple_draft["hand"]
+        assert app.temple_draft["board"]==temple.empty()["board"]
+        assert not app.labels.win.winfo_viewable()
 app.game_active=lambda:False
 print("Army and Temple overlays OK")
 for factor in (1,1.25,1.5,1.75,2):

@@ -193,7 +193,7 @@ class Dashboard:
             b.config(anchor="w",compound="left",pady=3,font=("Segoe UI Semibold",10))
             b.bind("<Enter>",lambda e:e.widget.config(bg=theme.HOVER,fg=theme.INK))
             b.bind("<Leave>",lambda e,i=i:self.highlight(i))
-        label(side,"  v2.1.0    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
+        label(side,"  v2.1.1    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
         button(side,t("В трей","To tray"),self.to_tray,side="bottom",fill="x",padx=12)
         button(side,t("Горячие клавиши","Hotkeys"),self.settings_panel,side="bottom",fill="x",padx=12,pady=8)
         self.host=tk.Frame(self.win,bg=theme.BG)
@@ -1052,7 +1052,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","2.1.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","2.1.1   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:

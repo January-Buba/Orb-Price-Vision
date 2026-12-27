@@ -101,7 +101,7 @@ class Vision(Dashboard,Overlay):
     def _action_handlers(self):
         actions={**super()._action_handlers(),"hotkey_map":self.toggle_map,"hotkey_army":self.army_plan,"hotkey_temple":lambda:self.army_plan(True)}
         def contextual(key,fn):
-            def invoke():
+            def invoke(*args):
                 if not modules.key_works(self.cfg,key):
                     return
                 game=self.game_active()
@@ -113,7 +113,7 @@ class Vision(Dashboard,Overlay):
                         self.watch.pause(1.5)
                     if hasattr(self,'live') and key in ('hotkey_hide','hotkey_scan'):
                         self.live.pause()
-                    fn()
+                    fn(*args)
             return invoke
         return {key:contextual(key,fn) for key,fn in actions.items()}
 

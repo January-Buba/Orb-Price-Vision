@@ -4,11 +4,8 @@ import os
 import tempfile
 from pathlib import Path
 
-# Reuse existing profiles without moving or copying personal data.
 base=Path(os.environ["LOCALAPPDATA"])
-legacy=base/"ExaltVision"
-HOME=Path(os.environ.get("EXALT_VISION_HOME") or os.environ.get("ORB_PRICE_VISION_HOME") or
-          (legacy if (legacy/"config.json").is_file() else base/"OrbPriceVision"))
+HOME=Path(os.environ.get("ORB_PRICE_VISION_HOME") or base/"OrbPriceVision")
 HOME.mkdir(parents=True, exist_ok=True)
 
 

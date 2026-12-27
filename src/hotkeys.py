@@ -21,6 +21,7 @@ class Bindings:
         self.actions={}
         self.mods=set()
         self.pending={}
+        self.prepare={}
         self.removers=[]
         self.active=True
 
@@ -66,8 +67,12 @@ class Bindings:
             # Snapshot modifiers BEFORE keyboard removes the released key.
             # Ignore auto-repeat and do not require movement keys to be up.
             mods=frozenset(MODIFIERS[n] for n in self.mods)
-            self.pending.setdefault(code,self.actions.get((code,mods)))
+            if code not in self.pending:
+                action=self.actions.get((code,mods))
+                # Capture a change counter, never clipboard contents, on the first key-down.
+                args=(self.prepare[action](),) if action in self.prepare else ()
+                self.pending[code]=(action,args)
         else:
-            action=self.pending.pop(code,None)
+            action,args=self.pending.pop(code,(None,()))
             if action:
-                self.dispatch(action)
+                self.dispatch(action,*args)

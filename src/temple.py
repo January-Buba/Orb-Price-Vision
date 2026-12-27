@@ -140,9 +140,9 @@ def page(tools):
     key=display_hotkey(app.hotkeys["hotkey_temple"])
     label(bar,key+t("  ·  Скан в игре","  ·  Scan in game"),10,theme.MINT,True,side="right")
     foot=row(tools.body,side="bottom",pady=(6,0))
-    button(foot,t("Последний скан","Last scan"),lambda:load(getattr(app,"temple_seen",s)))
+    last=button(foot,t("Последний скан","Last scan"),lambda:load(app.temple_seen))
     button(foot,t("Отменить ход","Undo"),lambda:undo())
-    button(foot,t("Новый храм","New temple"),lambda:load(empty()))
+    tools.clear_temple=button(foot,t("Очистить","Clear"),lambda:clear())
     note=label(foot,"",9,theme.SOFT,side="right")
     panel=tk.Frame(tools.body,bg=theme.PANEL)
     panel.pack(fill="both",expand=True)
@@ -269,6 +269,7 @@ def page(tools):
         del history[:-40]
     def refresh(result=None):
         nonlocal current
+        last.config(state="normal" if hasattr(app,"temple_seen") else "disabled")
         configure(app,s)
         current=result or strategy.route(s)
         s["more"]=current["more"]
@@ -277,7 +278,7 @@ def page(tools):
         goal.config(text=objective(t,s,current))
         problems=len(s["unclear"])+s["unsure"]
         note.config(text=(t("Проверить","Verify")+f" · {problems}") if problems else
-                    t("Комнат и дорог","Rooms and paths")+f' · {sum(bool(v)for v in s["board"])}   /   '+t("Карт","Cards")+f' · {len(s["hand"])}/6')
+                    t("Комнат и дорог","Rooms and paths")+f' · {sum(bool(v) for i,v in enumerate(s["board"]) if i!=76)}   /   '+t("Карт","Cards")+f' · {len(s["hand"])}/6')
         select(None if editing else (current["steps"][0]["n"] if current["steps"] else 0),editing)
     def load(data,result=None):
         nonlocal editing,s
@@ -287,6 +288,17 @@ def page(tools):
         editing=not bool(s["hand"])
         refresh(result)
     app.update_temple=load
+    def clear():
+        nonlocal s,editing
+        if getattr(app,"_temple_job",None) is getattr(app,"_army_job",None) and getattr(app,"_army_job",None):
+            app.hide()
+        if hasattr(app,"temple_seen"):
+            del app.temple_seen
+        history.clear()
+        s=empty()  # fixed entrance is part of the grid
+        editing=True
+        pick.current(0)
+        refresh()
     def undo():
         nonlocal s,editing
         if history:

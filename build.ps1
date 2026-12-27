@@ -13,13 +13,13 @@ if (!$SkipInstall) {
     if ($LASTEXITCODE) {throw "Requirements"}
 }
 & ./scripts/native.ps1
-$old=$env:EXALT_VISION_HOME
+$old=$env:ORB_PRICE_VISION_HOME
 try {
-    $env:EXALT_VISION_HOME=Join-Path $PWD ("build/test-"+[guid]::NewGuid())
+    $env:ORB_PRICE_VISION_HOME=Join-Path $PWD ("build/test-"+[guid]::NewGuid())
     & $python -m pytest -q src/tests --tb=short
     if ($LASTEXITCODE) {throw "Tests"}
 } finally {
-    $env:EXALT_VISION_HOME=$old
+    $env:ORB_PRICE_VISION_HOME=$old
 }
 & ./scripts/portable.ps1
 & ./scripts/smoke.ps1

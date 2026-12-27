@@ -205,3 +205,13 @@ def test_tablet_profiles_and_browser():
     stats=payload["stats"][0]["filters"]
     assert {s["id"] for s in stats}==keys
     assert all(s["value"]["min"]==s["value"]["max"] for s in stats)
+
+
+BREACH_TABLET='Класс предмета: Плитки\nРедкость: Редкий\nПечать разрыва\nПлитка Разлома\n--------\nУровень предмета: 80\n--------\nДобавляет Потусторонний Разлом на карту\nОсталось зарядов - 8\n--------\n12% увеличение редкости находимых на карте предметов\n32% увеличение количества волшебных монстров на карте\n20% увеличение эффективности редких монстров Разлома на карте\nДары утробы на карте с 26% шансом могут выпасть на один уровень выше\n'
+
+def test_ru_breach_tablet():
+    item=trade.parse_item(BREACH_TABLET)
+    assert trade.category(item)=="map.tablet" and item.base_type=="Breach Tablet"
+    assert trade.profile(item,"exact")[2]=={
+        "explicit.stat_2306002879":(12,12),"explicit.stat_3873704640":(32,32),
+        "explicit.stat_2895378479":(20,20),"explicit.stat_2889272422":(26,26)}

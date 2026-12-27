@@ -233,6 +233,7 @@ def request(app,temple_mode=False):
     app.hide()
     token=object()
     app._army_job=token
+    app._temple_job=token if temple_mode else None
     if hasattr(app,"live"): app.live.pause()
     if hasattr(app,"watch"): app.watch.pause(1.5)
     stop=time.monotonic()+30

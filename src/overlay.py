@@ -1912,38 +1912,53 @@ class Overlay:
             webbrowser.open(self.last_trade_url)
 
     # ---------------------------------------------------------- price check
-    def price_check(self):
-        if not self.game_active():
+    def price_check(self,before=None):
+        if self._busy or not self.game_active():
             return
-        if self._busy:
-            return
-        # Do not let a held Alt change the meaning of the game's copy shortcut.
-        if ctypes.windll.user32.GetAsyncKeyState(0x12) & 0x8000:
-            self._busy=True
-            def ready(left=40):
-                if not self.game_active() or left<=0:
-                    self._busy=False
-                elif ctypes.windll.user32.GetAsyncKeyState(0x12) & 0x8000:
-                    self.root.after(25,lambda:ready(left-1))
-                else:
-                    self._busy=False
-                    self.price_check()
-            self.root.after(25,ready)
-            return
+        user=ctypes.windll.user32
+        if before is None:
+            before=user.GetClipboardSequenceNumber()
         self.hide()
-        self._trade_view=None
-        before = ctypes.windll.user32.GetClipboardSequenceNumber()
-        # Windows physical Ctrl+C, independent of the current keyboard layout.
-        keyboard.send(46 if ctypes.windll.user32.GetAsyncKeyState(0x11) & 0x8000 else [29,46])
-        self._busy = True
+        self._busy=True
         pending=object()
         self._trade_view=pending
-        def copied():
-            if self._trade_view is pending:
-                self.read_item(before)
-            else:
+        released_by=time.monotonic()+3
+        sent_at=None
+
+        def poll():
+            nonlocal sent_at
+            if self._trade_view is not pending or not self.game_active():
                 self._busy=False
-        self.root.after(180,copied)
+                return
+            now=time.monotonic()
+            # A second overlay can copy on key-down, before our key-up handler.
+            # Only inspect metadata until Windows reports a fresh Unicode value.
+            changed=user.GetClipboardSequenceNumber()!=before
+            if changed and user.IsClipboardFormatAvailable(13) and not user.GetOpenClipboardWindow():
+                self.read_item(before)
+                return
+            if sent_at is None:
+                if user.GetAsyncKeyState(0x12)&0x8000:
+                    if now>=released_by:
+                        self._busy=False
+                        self.show(self.tr("Оценка","Evaluate"),self.tr("Отпустите Alt после нажатия","Release Alt after pressing the shortcut"))
+                        return
+                else:
+                    sent_at=now
+                    try:
+                        keyboard.send(46 if user.GetAsyncKeyState(0x11)&0x8000 else [29,46])
+                    except Exception:
+                        self._busy=False
+                        self.show(self.tr("Оценка","Evaluate"),self.tr("Не удалось отправить Ctrl+C","Could not send Ctrl+C"))
+                        return
+            elif now-sent_at>=1.4:
+                self._busy=False
+                self.show(self.tr("Оценка","Evaluate"),self.tr(
+                    "Игра не скопировала предмет. Наведите курсор и отпустите сочетание.\nЕсли открыт PoE Overlay II, назначьте ему другое сочетание.",
+                    "No item copied. Hover and release the shortcut.\nCheck for a conflicting PoE Overlay II shortcut."))
+                return
+            self.root.after(20,poll)
+        poll()
 
     def read_item(self, before=None):
         self._busy = False
@@ -1956,7 +1971,7 @@ class Overlay:
             if not item or not item.name:
                 raise ValueError("invalid")
         except (tk.TclError, ValueError):
-            self.show("Orb Price Vision", self.tr("Нет нового предмета в буфере", "No new item in clipboard"))
+            self.show(self.tr("Оценка","Evaluate"), self.tr("Не удалось прочитать предмет. Проверьте копирование через Ctrl+C.", "Could not read the item. Check Ctrl+C."))
             return
         waystone = self.cfg["map_mods"] and map_info.read(item)
         if waystone:
@@ -3025,9 +3040,10 @@ class Overlay:
             self._bindings.close()
         router=self._bindings=Bindings(keyboard)
         handlers=self._action_handlers()
-        def dispatch(action):
+        router.prepare["hotkey_price_check"]=ctypes.windll.user32.GetClipboardSequenceNumber
+        def dispatch(action,*args):
             if self._capture_key is None and router.active:
-                self.root.after(0,handlers[action])
+                self.root.after(0,lambda:handlers[action](*args))
         self._hotkey_handles=router.install(self.hotkeys,dispatch)
 
     def apply_hotkeys(self, new_hotkeys: dict, save: bool = True):

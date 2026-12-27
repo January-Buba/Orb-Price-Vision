@@ -7,12 +7,12 @@ $dest="dist/v$version"
 $python=".venv/Scripts/python.exe"
 New-Item -ItemType Directory -Force "$dest/Portable","$dest/Installer" | Out-Null
 & ./scripts/native.ps1
-$previous=$env:EXALT_VISION_HOME
+$previous=$env:ORB_PRICE_VISION_HOME
 try {
-    $env:EXALT_VISION_HOME=Join-Path $PWD ("build/test-"+[guid]::NewGuid())
+    $env:ORB_PRICE_VISION_HOME=Join-Path $PWD ("build/test-"+[guid]::NewGuid())
     & $python -m pytest -q src/tests --tb=short
     if ($LASTEXITCODE) {throw "Tests"}
-} finally { $env:EXALT_VISION_HOME=$previous }
+} finally { $env:ORB_PRICE_VISION_HOME=$previous }
 & $python scripts/notices.py
 if ($LASTEXITCODE) {throw "Notices"}
 & $python -m PyInstaller --noconfirm --onefile --windowed --name OrbPriceVision --specpath build --distpath "$dest/Portable" --workpath build/work --icon ../assets/vision.ico --add-data "../assets:assets" --add-data "../build/release/native/orb_scan.dll:native" --add-data "../NOTICES.txt:." --hidden-import winrt.windows.foundation --hidden-import winrt.windows.foundation.collections --exclude-module pytest --exclude-module pytesseract --exclude-module pystray src/main.py
