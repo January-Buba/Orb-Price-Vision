@@ -10,4 +10,7 @@ $env:CARGO_TARGET_DIR=Join-Path $PWD 'build/target'
 & $cargo build --manifest-path native/Cargo.toml --release --locked
 if ($LASTEXITCODE) {throw "Rust"}
 Copy-Item build/target/release/orb_scan.dll build/orb_scan.dll -Force
-Copy-Item build/orb_scan.dll build/release/native/orb_scan.dll -Force
+$target="build/release/native/orb_scan.dll"
+if (!(Test-Path -LiteralPath $target) -or (Get-FileHash $target).Hash -ne (Get-FileHash build/orb_scan.dll).Hash) {
+    Copy-Item build/orb_scan.dll $target -Force
+}

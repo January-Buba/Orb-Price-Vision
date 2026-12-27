@@ -6,7 +6,7 @@ try {
     $process=Start-Process -FilePath $Executable -ArgumentList "--smoke" -WindowStyle Hidden -PassThru
     if (!$process.WaitForExit(60000)) {throw "Timeout"}
     $report=Get-Content (Join-Path $env:ORB_PRICE_VISION_HOME "smoke.json") -Raw | ConvertFrom-Json
-    if (($process.ExitCode -ne 0) -or ($report.hotkeys -ne 15 -or !$report.strategy) -or ($report.views -ne 12) -or ($report.tools -ne 2) -or !$report.appraisal -or !$report.guest_trade -or !$report.rust_scan -or ($report.labels -ne 2) -or ($report.orb_icons -ne 3) -or !$report.overlay -or $report.restored -ne "normal") {throw "Smoke failed"}
+    if (($process.ExitCode -ne 0) -or ($report.hotkeys -ne 15 -or !$report.strategy) -or ($report.views -ne 12) -or ($report.tools -ne 2) -or !$report.appraisal -or !$report.guest_trade -or !$report.rust_header -or !$report.rust_scan -or ($report.labels -ne 2) -or ($report.orb_icons -ne 3) -or !$report.overlay -or $report.restored -ne "normal") {throw "Smoke failed"}
     if (($report.ocr -match "^ru") -and !$report.recognized_ru) {throw "Russian OCR failed"}
     if (($report.ocr -match "^en") -and !$report.recognized_en) {throw "English OCR failed"}
     $report

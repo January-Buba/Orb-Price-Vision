@@ -251,8 +251,9 @@ def controls(parent):
             yield child
         yield from controls(child)
 switches=list(controls(app.main))
-assert len(switches)==len(modules.MODULES)==6
-for switch,(key,*_) in zip(switches,modules.MODULES):
+assert len(switches)==len(modules.MODULES)+3==9
+assert all(w.winfo_ismapped() and w.winfo_rooty()+w.winfo_height()<=app.win.winfo_rooty()+app.win.winfo_height() for w in switches)
+for switch,(key,*_) in zip(switches,modules.MODULES+(("auto_ritual",),("auto_expedition",),("auto_runes",))):
     previous=app.cfg[key]
     switch.invoke()
     assert app.cfg[key]!=previous and preferences.load()[key]!=previous

@@ -547,6 +547,8 @@ class Vision(Dashboard,Overlay):
         import native_scan
         from trade_search import from_page
         result["rust_scan"]=native_scan.components(numpy.ones((9,9),dtype=bool),5)==[(0,0,3,3,9)]
+        import strategy
+        result["rust_header"]=strategy.execute("header",{},bytes([220,180,90])*100) and not strategy.execute("header",{},bytes(300))
         from guest_trade import parse_rows
         from trade_hud import TradeHUD,price_groups
         quotes=parse_rows([{"listing":{"price":{"amount":2,"currency":"divine"}},

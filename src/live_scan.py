@@ -1,4 +1,4 @@
-"""Foreground-only live pricing for Runeshape Combinations and Ritual."""
+"""Foreground-only, input-triggered pricing for Ritual, Expedition and Runeshape."""
 import logging
 import re
 import threading
@@ -18,7 +18,25 @@ from knob import Knob
 import preferences
 import price_floor
 
-INTERVAL=1.5
+INTERVAL=.35
+def automatic(cfg):
+    return any(cfg.get(key,False) for key in ("auto_ritual","auto_expedition","auto_runes"))
+
+
+def expedition_panel(img):
+    """Match the title, not a floating NPC name or a generic stash grid."""
+    import strategy
+    w,h=img.size
+    for cx,cy in ((.309*h,.065*h),(.309*h,.14*h),(.5*w,.14*h),(.5*w,.065*h)):
+        box=(round(cx-.147*h),round(cy-.023*h),round(cx+.147*h),round(cy+.023*h))
+        header=img.crop(box).convert("RGB")
+        if not strategy.execute("header",{},header.tobytes()):
+            continue
+        words=" ".join(sc.ocr_image(header.resize((600,96)))).casefold()
+        if re.search(r"экспедиц|expedition|ту[дж]+ен|туджин|\bрог\b|гвеннен|данниг|торг с|tujen|gwennen|dannig|\brog\b|haggling",words):
+            return True
+    return False
+
 
 
 def runs(mask):
@@ -128,7 +146,7 @@ class Analyzer:
         self.price_cache=None
         self.retry=0
 
-    def analyze(self,img,client,ritual=True,runes=True):
+    def analyze(self,img,client,ritual=True,runes=True,expedition=False):
         price=client._cache
         if not price:
             return
@@ -139,17 +157,21 @@ class Analyzer:
             kind="ritual"
         else:
             layout=parchment(img) if runes else None
-            if not layout:
+            if layout:
+                right,height,centers=layout
+                region=(max(0,right-10*height),centers[0]-height//2,right,centers[-1]+height//2)
+                kind="runes"
+            elif expedition and expedition_panel(img):
+                region=(0,0,img.width,img.height)
+                kind="expedition"
+            else:
                 self.last=None
                 return
-            right,height,centers=layout
-            region=(max(0,right-10*height),centers[0]-height//2,right,centers[-1]+height//2)
-            kind="runes"
         # Cache only the fingerprint and the recognised rows, never screen pixels.
         key=(kind,region,hash(img.crop(region).tobytes()),id(price),sc.OCR_LANGUAGE)
         if self.last and self.last[0]==key:
             return self.last[1]
-        if grid:
+        if kind!="runes":
             if not self.templates or self.templates[0]!=client.league:
                 if time.monotonic()<self.retry:
                     return
@@ -160,8 +182,11 @@ class Analyzer:
                         return
                     manifest=icons.ensure_icons(client.league,stop=client.stop)
                 self.templates=(client.league,icons.load_templates_with_meta(manifest))
-            names,matrix,_,meta=self.templates[1]
-            slots=panels.ritual_prices(img,grid,names,matrix,meta,price.lookup)["slots"]
+            names,matrix,coarse,meta=self.templates[1]
+            if grid:
+                slots=panels.ritual_prices(img,grid,names,matrix,meta,price.lookup)["slots"]
+            else:
+                slots=icons.scan_reward_window(img,names,matrix,price.lookup,coarse=coarse,template_meta=meta)["slots"]
         else:
             if self.price_cache is not price:
                 self.index=sc.build_name_index(price.categories)
@@ -203,7 +228,7 @@ class LiveView(LabelOverlay):
         scale=max(.7,min(1.6,h/1440))
         glyphs=[]
         if app.cfg["stash_labels"]:
-            if grid:
+            if grid or kind=="expedition":
                 glyphs=[(x,y,game_text(app,text),colour,max(8,round(10*scale)))
                         for x,y,text,colour in label_specs(slots,rates,True)]
             else:
@@ -289,13 +314,15 @@ class LiveScan:
         self.app=app
         self.view=LiveView(app.root)
         self.reader=Analyzer()
+        self.click=None
+        self.request=None
+        self.lock=threading.Lock()
         self.jobs=SimpleQueue()
         self.thread=None
         self.pending=SimpleQueue()
         self.busy=False
         self.shown=None
         self.missed=False
-        self.due=0
         self.epoch=0
         self.area=None
         self.knob=Knob(app.root,self.rect,self.move_to,self.keep)
@@ -326,14 +353,56 @@ class LiveScan:
             self.shown=None
 
     def pause(self):
+        self.click=None
+        self.request=None
         self.epoch+=1
         self.clear()
-        self.due=time.monotonic()+INTERVAL
 
     def stop(self):
         self.app.root.after_cancel(self.token)
-        self.jobs.put(None)
         self.pause()
+
+    def on_click(self,x,y,left):
+        # Mouse hook thread. Never wait for Tk or run image recognition here.
+        cfg=self.app.cfg
+        if not (self.shown or self.busy or self.request or self.click or getattr(self.app,"_scan_token",None)
+                or automatic(cfg)):
+            return
+        if desktop.game_active():
+            self.click=(x,y,left,time.monotonic())
+
+    def accept_click(self,area):
+        app=self.app
+        x,y,left,when=self.click
+        self.click=None
+        if not area or desktop.alt_held():return
+        _,ox,oy,w,h=area
+        if not (ox<=x<ox+w and oy<=y<oy+h):return
+        for rect in (getattr(app,"_panel_bounds",None),app.bar_rect() if getattr(app.labels,"bar",None) else None):
+            if rect and rect[0]<=x<rect[0]+rect[2] and rect[1]<=y<rect[1]+rect[3]:return
+        if getattr(app,"_scan_token",None):
+            # Keep persistent labels for item clicks, except near the game panel close controls.
+            if not app.cfg.get("hide_on_click",True) and y-oy>.22*h and not self.shown:return
+            app.hide()
+        self.pause()
+        if left and automatic(app.cfg):
+            self.request=(self.epoch,area,when+INTERVAL)
+
+    def work(self,area,epoch,client,ritual,expedition,runes):
+        result=None
+        try:
+            if game_rect()!=area or epoch!=self.epoch:return
+            _,x,y,w,h=area
+            box=(x,y,x+w,y+h)
+            with desktop.hidden_from_capture(box):
+                img=ImageGrab.grab(bbox=box,all_screens=True,include_layered_windows=False)
+            if game_rect()==area and epoch==self.epoch:
+                with self.lock:
+                    result=self.reader.analyze(img.convert("RGB"),client,ritual,runes,expedition)
+        except Exception:
+            logging.exception("Reward window recognition")
+        finally:
+            self.pending.put((epoch,result))
 
     def frame(self,img):
         # Reuse the one Ctrl+F capture for the map, ritual and runes.
@@ -351,10 +420,12 @@ class LiveScan:
             watcher.results.put((epoch,mods))
         if not self.app.ninja._cache or not (cfg["live_ritual"] or cfg["live_runes"]):return False
         epoch=self.epoch
-        result=self.reader.analyze(frame,self.app.ninja,cfg["live_ritual"],cfg["live_runes"])
+        scan=getattr(threading.current_thread(),"opv_scan",None)
+        with self.lock:
+            result=self.reader.analyze(frame,self.app.ninja,cfg["live_ritual"],cfg["live_runes"])
         if result and game_rect()==area:
             def render():
-                if epoch!=self.epoch or game_rect()!=area:return
+                if epoch!=self.epoch or game_rect()!=area or (scan and scan is not self.app._scan_token):return
                 self.area=area
                 self.shown=result
                 self.view.render(self.app,area,result)
@@ -365,12 +436,32 @@ class LiveScan:
     def tick(self):
         app=self.app
         self.token=app.root.after(125,self.tick)
-        area=game_rect() if (app.cfg["live_ritual"] or app.cfg["live_runes"]) and app.ninja._cache else None
+        manual=getattr(app,"_scan_token",None)
+        enabled=app.cfg["live_ritual"] or app.cfg["live_runes"] or automatic(app.cfg)
+        area=game_rect() if manual or (enabled and app.ninja._cache) else None
         if area!=self.area:
+            old=self.area
             self.area=area
             self.epoch+=1
+            self.request=None
             self.clear()
-            self.due=0
+            if manual and (old or not area):app.hide()
+        if self.click:self.accept_click(area)
+        if self.request:
+            epoch,target,due=self.request
+            now=time.monotonic()
+            if epoch!=self.epoch or target!=area or now>due+1.5:
+                self.request=None
+            elif now>=due and not self.busy and not (app._scanning or app._stash_scanning or app._busy):
+                self.request=None
+                cfg=app.cfg
+                ritual=cfg.get("auto_ritual",False)
+                expedition=cfg.get("auto_expedition",False)
+                runes=cfg.get("auto_runes",False)
+                if (ritual or expedition or runes) and not (getattr(app,"_army_job",None) or getattr(app,"_trade_view",None) or app.root.winfo_ismapped()):
+                    self.busy=True
+                    self.thread=threading.Thread(target=self.work,args=(area,epoch,app.ninja,ritual,expedition,runes),daemon=True)
+                    self.thread.start()
         if not self.pending.empty():
             epoch,result=self.pending.get()
             self.busy=False

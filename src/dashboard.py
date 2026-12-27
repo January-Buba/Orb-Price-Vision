@@ -193,7 +193,7 @@ class Dashboard:
             b.config(anchor="w",compound="left",pady=3,font=("Segoe UI Semibold",10))
             b.bind("<Enter>",lambda e:e.widget.config(bg=theme.HOVER,fg=theme.INK))
             b.bind("<Leave>",lambda e,i=i:self.highlight(i))
-        label(side,"  v2.1.2    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
+        label(side,"  v2.1.3    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
         button(side,t("В трей","To tray"),self.to_tray,side="bottom",fill="x",padx=12)
         button(side,t("Горячие клавиши","Hotkeys"),self.settings_panel,side="bottom",fill="x",padx=12,pady=8)
         self.host=tk.Frame(self.win,bg=theme.BG)
@@ -268,6 +268,16 @@ class Dashboard:
                            activebackground=theme.PANEL,activeforeground=theme.ACCENT,font=("Segoe UI",11,"bold"),pady=0).pack(side="left")
             label(top,self.local(display_hotkey(self.hotkeys[hotkey])) if hotkey else t("на вкладке «Обмен»","on the Exchange page") if key=="deals" else display_hotkey(self.hotkeys["hotkey_scan"]),10,theme.ACCENT,True,side="right")
             label(card,t(*about),9,theme.SOFT,padx=(38,12),pady=(0,4)).config(wraplength=max(400,self.win.winfo_width()-310))
+
+        auto=row(self.main,theme.PANEL,pady=2)
+        label(auto,t("Автоопределение","Auto-detect"),10,theme.ACCENT,True,side="left",padx=12)
+        for key,title in (("auto_ritual",t("Ритуал","Ritual")),("auto_expedition",t("Экспедиция","Expedition")),("auto_runes",t("Рунотворчество","Runeshape"))):
+            value=tk.BooleanVar(value=self.cfg[key])
+            tk.Checkbutton(auto,text=title,variable=value,command=lambda k=key,v=value:self.set_module(k,v.get()),
+                           bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,activebackground=theme.PANEL,
+                           activeforeground=theme.ACCENT,font=("Segoe UI",10,"bold")).pack(side="left",padx=6)
+        label(self.main,t("После клика ЛКМ в игре проверяется один кадр окна PoE 2. Снимки не сохраняются.",
+                          "One PoE 2 frame is checked after a left click in game. Screenshots are not saved."),9,theme.SOFT)
 
     def league_title(self,league):
         return self.tr({"Conquerors of Wraeclast":"Завоеватели Рэкласта","Standard":"Стандарт","Hardcore":"Хардкор"}.get(league,league),league)
@@ -1052,7 +1062,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","2.1.2   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","2.1.3   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:

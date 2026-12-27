@@ -125,3 +125,60 @@ def test_own_windows_are_hidden_only_for_the_grab():
             pass
     own.assert_called_once_with((0,0,9,9))
     assert calls==[(5,0x11),(5,0)]
+
+
+def test_click_opens_once_and_next_click_clears():
+    from unittest.mock import Mock
+    from contextlib import nullcontext
+    cfg=dict(auto_ritual=True,live_ritual=True,live_runes=True)
+    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1,winfo_ismapped=lambda:False),cfg=cfg,
+        ninja=SimpleNamespace(_cache=True),labels=Mock(bar=None),_busy=False,_scanning=False,_stash_scanning=False)
+    area=(1,0,0,1280,720)
+    scan=live.LiveScan(app)
+    scan.view=Mock()
+    reward=("ritual",(0,0,50,50),[dict(name="Orb",count=1,total=1.,rect=(0,0,50,50))],{})
+    scan.reader.analyze=Mock(return_value=reward)
+    with patch.object(live,"game_rect",return_value=area),patch.object(live.desktop,"game_active",return_value=True),patch.object(live.desktop,"alt_held",return_value=False),patch.object(live.desktop,"hidden_from_capture",return_value=nullcontext()),patch.object(live.ImageGrab,"grab",return_value=Image.new("RGB",(1280,720))) as grab,patch.object(live.time,"monotonic",return_value=4.) as clock:
+        scan.tick()
+        scan.on_click(300,220,True)
+        scan.tick()
+        grab.assert_not_called()
+        clock.return_value=4.5
+        scan.tick()
+        scan.thread.join(2)
+        scan.tick()
+        assert scan.shown==reward
+        assert scan.reader.analyze.call_args.args[2:]==(True,False,False)
+        for _ in range(10):scan.tick()
+        grab.assert_called_once()
+        scan.on_click(450,40,True)
+        scan.tick()
+        assert scan.shown is None
+        scan.view.hide.assert_called_once()
+        scan.pause()
+        clock.return_value=5.
+        scan.tick()
+        grab.assert_called_once()
+
+
+def test_expedition_header_and_items():
+    from unittest.mock import Mock
+    img=Image.new("RGB",(1280,720))
+    draw=ImageDraw.Draw(img)
+    draw.rectangle((123,36,320,58),fill=(240,190,84))
+    reader=live.Analyzer()
+    reader.templates=("Standard",([],None,None,{}))
+    client=SimpleNamespace(league="Standard",_cache=Mock(rates={}))
+    with patch.object(live.sc,"ocr_image",return_value=["Тайник"]) as read,patch.object(live.icons,"scan_reward_window",return_value={"slots":[dict(name="Orb")]}) as scan:
+        assert reader.analyze(img,client,False,False,True) is None
+        scan.assert_not_called()
+        read.return_value=["Экспедиция"]
+        assert reader.analyze(img,client,False,False,True)[0]=="expedition"
+        scan.assert_called_once()
+
+
+def test_auto_off_by_default():
+    import preferences
+    assert not live.automatic(preferences.clean({}))
+    for key in ("auto_ritual","auto_expedition","auto_runes"):
+        assert live.automatic(preferences.clean({key:True}))

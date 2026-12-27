@@ -471,7 +471,7 @@ class GlobalClickWatcher:
                         l_param,
                         ctypes.POINTER(MSLLHOOKSTRUCT)).contents
                     if not info.flags & self._LLMHF_INJECTED:
-                        self._callback(info.pt.x, info.pt.y)
+                        self._callback(info.pt.x, info.pt.y,w_param==0x0201)
             except Exception:  # noqa: BLE001 - never break the hook
                 pass
             return user32.CallNextHookEx(
@@ -1735,7 +1735,10 @@ class Overlay:
                 and self._auto_hide_armed_at is not None:
             self.hide()
 
-    def _on_global_click(self, x, y):
+    def _on_global_click(self, x, y,left=True):
+        if hasattr(self,"live"):
+            self.live.on_click(x,y,left)
+            if getattr(self,"_scan_token",None):return
         if not self.cfg.get("hide_on_click", True):
             return
         """Click watcher thread: schedule hide on the main thread.
@@ -1766,8 +1769,11 @@ class Overlay:
         so a stale scan timer never hides an unrelated panel."""
         if getattr(self,"_army_job",None) is not None: self.labels.hide()
         self._army_job=None
+        scan=getattr(threading.current_thread(),"opv_scan",None)
+        if scan and scan is not self._scan_token:return
         self._trade_view=trade_view
         def _do():
+            if scan and scan is not self._scan_token:return
             if trade_view is not None and self._trade_view is not trade_view:
                 return
             if trade_view is not None:
@@ -1832,6 +1838,9 @@ class Overlay:
         self.root.after(0, _do)
 
     def hide(self):
+        self._scan_token=None
+        self._panel_bounds=None
+        if hasattr(self,"live"): self.live.pause()
         self._army_job=None
         self._trade_view=None
         if getattr(self, '_settings_win', None) is not None and getattr(self, '_capture_key', None) is None:
@@ -1872,13 +1881,18 @@ class Overlay:
             def localized(rows):
                 return [(x,y,game_text(self,text),*rest) for x,y,text,*rest in rows]
             specs,totals=localized(specs),localized(totals)
+        scan=getattr(threading.current_thread(),"opv_scan",None)
+        def current():
+            return not scan or scan is self._scan_token
+        if not current():return
         if self.cfg.get("show_scan_panel", False):
             self.show(panel_title, panel_body, auto_hide=True)
             # After the panel, so its raise can't bury the labels.
-            self.root.after(60, lambda: self.labels.draw(
+            self.root.after(60, lambda: current() and self.labels.draw(
                 specs, unrecognized, totals))
             return
         def _do():
+            if not current():return
             self.root.withdraw()
             self._panel_bounds = None
             if by_floor and hasattr(self, "floor_bar"):
@@ -2056,6 +2070,7 @@ class Overlay:
                 print("[smart] press ignored, scan already running")
                 return
             self.hide()
+            self._scan_token=object()
             try:
                 ctypes.windll.dwmapi.DwmFlush()
             except (AttributeError,OSError):
@@ -2064,17 +2079,13 @@ class Overlay:
                 self._scanning = self._stash_scanning = False
                 return
             print("[smart] press, scanning")
-            threading.Thread(target=self._smart_worker,
-                             daemon=True).start()
+            worker=threading.Thread(target=self._smart_worker,daemon=True)
+            worker.opv_scan=self._scan_token
+            worker.start()
         try:
-            self.root.after(0, _start)
-        except Exception:  # noqa: BLE001 - no Tk loop (tests)
-            if busy:
-                return
-            self.hide()
-            threading.Thread(target=self._smart_worker,
-                             daemon=True).start()
-        return
+            self.root.after(0,_start)
+        except Exception:  # no Tk loop (tests)
+            _start()
 
     # Back-compat names (old hotkey actions / tests).
     def scan_screen(self):
@@ -2194,6 +2205,8 @@ class Overlay:
                 self.show("Smart scan unavailable", str(e),
                           auto_hide=True)
                 return
+            scan=getattr(threading.current_thread(),"opv_scan",None)
+            if scan and scan is not self._scan_token:return
             if hasattr(self,"live") and self.live.frame(img):
                 return
             if getattr(self, "_templates", False) is None and hasattr(self, "tr"):
@@ -3040,6 +3053,10 @@ class Overlay:
             self._bindings.close()
         router=self._bindings=Bindings(keyboard)
         handlers=self._action_handlers()
+        def inventory_closed():
+            if hasattr(self,"live") and (getattr(self,"_scan_token",None) or self.live.shown or self.live.busy or self.live.request):
+                self.hide()
+        router.on_inventory=lambda:self.root.after(0,inventory_closed)
         router.prepare["hotkey_price_check"]=ctypes.windll.user32.GetClipboardSequenceNumber
         def dispatch(action,*args):
             if self._capture_key is None and router.active:

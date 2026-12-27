@@ -48,7 +48,7 @@ class Bindings:
             for code in keys:
                 self.actions[code,frozenset(modifiers)]=action
             registered[action]=combo
-        for code in set(MODIFIERS) | {k for k,_ in self.actions}:
+        for code in set(MODIFIERS) | {k for k,_ in self.actions} | {23}:
             # hook_key uses the callback as a unique removal key.
             self.removers.append(self.backend.hook_key(code,lambda event:self.on_key(event)))
         return registered
@@ -76,3 +76,5 @@ class Bindings:
             action,args=self.pending.pop(code,(None,()))
             if action:
                 self.dispatch(action,*args)
+            elif code==23 and not self.mods and hasattr(self,"on_inventory"):
+                self.on_inventory()

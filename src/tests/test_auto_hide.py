@@ -208,3 +208,31 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print(f"{name} PASS")
+
+
+def test_dismissed_scan_never_repaints(monkeypatch):
+    import threading
+    ov=make_overlay()
+    ov._scan_token=object()
+    monkeypatch.setattr(threading.current_thread(),"opv_scan",ov._scan_token,raising=False)
+    ov._show_scan_results([],[],[],"","")
+    ov.hide()
+    ov.root.run_due()
+    assert ov._scan_token is None and ov._auto_hide_armed_at is None
+    assert ov.labels.hidden==1
+
+
+def test_manual_click_clears_both_surfaces_even_during_grace(monkeypatch):
+    import live_scan
+    ov=make_overlay({"live_ritual":True,"live_runes":False})
+    ov._scan_token=object()
+    ov.live=live_scan.LiveScan(ov)
+    ov.live.shown=("ritual",None,[],{})
+    ov.live.view=FakeLabels()
+    ov._arm_auto_hide()
+    monkeypatch.setattr(live_scan.desktop,"alt_held",lambda:False)
+    monkeypatch.setattr(live_scan.desktop,"game_active",lambda:True)
+    ov._on_global_click(810,84)
+    ov.live.accept_click((1,0,0,1280,720))
+    assert ov.labels.hidden==ov.live.view.hidden==1
+    assert ov._scan_token is None and ov.live.shown is None

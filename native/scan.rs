@@ -243,6 +243,15 @@ pub unsafe extern "C" fn engine_v1(
             return -1;
         };
         let result = match data["op"].as_str() {
+            // Reject ordinary scenery before attempting OCR on a vendor title.
+            Some("header") if len > 0 && len % 3 == 0 => {
+                let rgb = slice::from_raw_parts(pixels, len);
+                let gold = rgb
+                    .chunks_exact(3)
+                    .filter(|p| p[0] > 175 && p[1] > 133 && p[1].saturating_sub(p[2]) > 24)
+                    .count();
+                json!(gold * 10 >= len / 3)
+            }
             Some("temple") => temple::plan(&data),
             Some("army") if len > 0 => army::scan(&data, slice::from_raw_parts(pixels, len)),
             Some("range") => market::range(&data),
