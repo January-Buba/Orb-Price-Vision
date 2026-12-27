@@ -124,6 +124,7 @@ class NinjaPrices:
     by_name: dict = field(default_factory=dict)    # lower name -> (divine value, category)
     categories: dict = field(default_factory=dict) # category -> [(name, divine value)]
     fetched_at: float = 0.0
+    changes: dict = field(default_factory=dict)    # lower name -> price change in 7 days, %
 
     def lookup(self, name: str) -> float | None:
         hit = self.by_name.get(name.strip().lower())
@@ -162,6 +163,12 @@ def price_age_text(fetched_at: float, now: float | None = None) -> str:
     if age < 3600:
         return f"{age / 60:.0f} min old"
     return f"{age / 3600:.1f} h old"
+
+
+def week_change(line: dict) -> float:
+    trend = line.get("sparkline") or line.get("sparkLine") or {}
+    change = trend.get("totalChange")
+    return float(change) if isinstance(change, (int, float)) else 0.0
 
 
 class NinjaClient:
@@ -411,6 +418,7 @@ class NinjaClient:
                 if name and value is not None:
                     rows.append((name, float(value)))
                     out.by_name.setdefault(name.lower(), (float(value), cat))
+                    out.changes.setdefault(name.lower(), week_change(line))
             if rows:
                 out.categories[cat] = sorted(rows, key=lambda r: -r[1])
         for cat in UNIQUE_CATEGORIES:
@@ -426,6 +434,7 @@ class NinjaClient:
                     prev = out.by_name.get(name.lower())
                     if prev is None or float(value) < prev[0]:
                         out.by_name[name.lower()] = (float(value), cat)
+                        out.changes[name.lower()] = week_change(line)
             if rows:
                 out.categories[cat] = sorted(rows, key=lambda r: -r[1])
         if not out.by_name:
@@ -442,6 +451,7 @@ class NinjaClient:
                     for name, value in rows:
                         out.by_name.setdefault(name.lower(), (value, cat))
             out.rates = out.rates or self._cache.rates
+            out.changes = {**self._cache.changes, **out.changes}
         self._cache = out
         try:
             storage.write(self.snapshot, asdict(out))

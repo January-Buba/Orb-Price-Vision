@@ -781,9 +781,11 @@ def capture_screen():
             "Pillow is not installed (needed for the screenshot).\n"
             "Run:  pip install -r requirements.txt") from e
     bbox = _env_monitor_bbox() or _foreground_monitor_bbox()
+    import desktop
     try:
-        img = ImageGrab.grab(bbox=bbox, all_screens=True) \
-            if bbox else ImageGrab.grab()
+        with desktop.hidden_from_capture(bbox):
+            img = ImageGrab.grab(bbox=bbox, all_screens=True) \
+                if bbox else ImageGrab.grab()
     except Exception as e:  # noqa: BLE001 - surface any grab failure
         raise ScanUnavailable(f"Screenshot failed: {e}") from e
     if img is None:

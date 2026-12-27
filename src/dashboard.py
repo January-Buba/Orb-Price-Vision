@@ -12,6 +12,11 @@ import desktop
 import lexicon
 import map_info
 import modules
+import deals
+import price_floor
+import coins
+import threading
+import logging
 from overlay import display_hotkey, format_price, _fmt_duration
 from price_sources import EXCHANGE_CATEGORIES, UNIQUE_CATEGORIES
 
@@ -58,7 +63,7 @@ class Dashboard:
         scale = win.winfo_fpixels("1i")/96
         width, height = min(int(1140*scale),win.winfo_screenwidth()-40),min(int(754*scale),win.winfo_screenheight()-90)
         win.geometry(f"{width}x{height}")
-        win.minsize(min(width,780),min(height,540))
+        win.minsize(min(width,780),min(height,int(600*scale)))   # the whole menu stays visible
         self.scale=scale
         self.style_widgets()
         self.page = 0
@@ -118,14 +123,14 @@ class Dashboard:
         logo = row(side,pady=(20,16),padx=20)
         tk.Label(logo,image=self.mark,bg=theme.SIDE).pack(side="left")
         label(logo,"  Orb Price\n  Vision",14,theme.INK,True,side="left")
-        names = [t("Обзор","Overview"),t("Рынок","Market"),t("Добыча","Loot"),t("Настройки","Settings"),t("Диагностика","Diagnostics"),t("Моды карт","Map mods"),t("Тема","Theme"),t("Модули","Modules")]
-        for i in (0,1,2,7,5,6,3,4):
-            name,symbol=names[i],"◈≋◇⚙ⓘ▦◐⊞"[i]
+        names = [t("Обзор","Overview"),t("Рынок","Market"),t("Добыча","Loot"),t("Настройки","Settings"),t("Диагностика","Diagnostics"),t("Моды карт","Map mods"),t("Тема","Theme"),t("Модули","Modules"),t("Ценники","Price labels"),t("Обмен","Exchange"),t("Первый запуск","First steps")]
+        for i in (0,1,*([9] if self.cfg["deals"] else []),2,7,5,8,6,3,4):
+            name,symbol=names[i],"◈≋◇⚙ⓘ▦◐⊞▤⇄"[i]
             b = button(side,f"{symbol}    {name}",lambda i=i:self.render(i),self.page==i,
-                       side="top",fill="x",padx=12,pady=2)
+                       side="top",fill="x",padx=12,pady=1)
             active=i==self.page
             tint=theme.SELECT if active else theme.SIDE
-            b.config(anchor="w",pady=6,bg=tint,fg=theme.ACCENT if active else theme.SOFT,
+            b.config(anchor="w",pady=4,bg=tint,fg=theme.ACCENT if active else theme.SOFT,
                      font=("Segoe UI",11,"bold" if active else "normal"))
             b.bind("<Enter>",lambda e:e.widget.config(bg=theme.HOVER,fg=theme.INK))
             b.bind("<Leave>",lambda e,bg=tint,fg=theme.ACCENT if active else theme.SOFT:e.widget.config(bg=bg,fg=fg))
@@ -140,7 +145,7 @@ class Dashboard:
         self.indicator()
         self.trade_btn.config(text=t("Торговля","Open Trade"))
         self.close_btn.config(text=self.local(self._close_btn_text()))
-        (self.home,self.market,self.history,self.settings,self.help,self.map_mods,self.themes,self.modules_page)[self.page]()
+        (self.home,self.market,self.history,self.settings,self.help,self.map_mods,self.themes,self.modules_page,self.labels_page,self.deals_page,self.welcome)[self.page]()
 
     def modules_page(self):
         t=self.tr
@@ -151,7 +156,7 @@ class Dashboard:
             top=row(card,padx=12,pady=(2,0))
             tk.Checkbutton(top,text=t(*title),variable=on,command=lambda key=key,on=on:self.set_module(key,on.get()),bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,
                            activebackground=theme.PANEL,activeforeground=theme.ACCENT,font=("Segoe UI",11,"bold"),pady=0).pack(side="left")
-            label(top,self.local(display_hotkey(self.hotkeys[hotkey])) if hotkey else t("само, раз в 1,5 с","automatic, every 1.5 s"),10,theme.ACCENT,True,side="right")
+            label(top,self.local(display_hotkey(self.hotkeys[hotkey])) if hotkey else t("на вкладке «Обмен»","on the Exchange page") if key=="deals" else t("само, раз в 1,5 с","automatic, every 1.5 s"),10,theme.ACCENT,True,side="right")
             label(card,t(*about),9,theme.SOFT,padx=(38,12),pady=(0,4)).config(wraplength=max(400,self.win.winfo_width()-310))
 
     def league_title(self,league):
@@ -319,6 +324,169 @@ class Dashboard:
         self.note=label(self.main,"",10,theme.ACCENT,pady=(12,0))
         self.table((t("Предмет","Item"),t("Карта • Время","Map • Time"),t("Стоимость","Value")))
         self.populate()
+
+    def labels_page(self):
+        t,cfg,m=self.tr,self.cfg,self.main
+        units=[self.units()[c] for c in price_floor.CURRENCIES]
+        rows=[]
+        def limit(title,value,key):
+            line=row(m,theme.PANEL,pady=2)
+            unit=ttk.Combobox(line,values=units,state="readonly",width=6)
+            unit.current(price_floor.CURRENCIES.index(value[1]))
+            unit.pack(side="right",padx=(6,14))
+            amount=tk.StringVar(value=f"{value[0]:g}")
+            field(line,amount,8)
+            line.winfo_children()[-1].pack(side="right",ipady=4)
+            label(line,title,10,side="left",padx=14,pady=9)   # last, so a narrow window cuts the text and not the fields
+            rows.append((key,amount,unit))
+        label(m,t("Кнопки под тайником","Buttons under the stash"),14,theme.INK,True,pady=(0,4))
+        for i,value in enumerate(cfg["stash_floors"]):
+            limit(t(f"Кнопка {i+1}: показывать предметы от",f"Button {i+1}: show items from"),value,"stash_floors")
+        label(m,t("Что показывать","What to show"),14,theme.INK,True,pady=(12,4))
+        limit(t("Рамка вокруг предметов в тайнике от (0 — без рамки)","Frame around stash items from (0 for none)"),cfg["stash_glow"],"stash_glow")
+        limit(t("Награды Ритуала от (0 — все)","Ritual rewards from (0 for all)"),cfg["ritual_floor"],"ritual_floor")
+        line=row(m,theme.PANEL,pady=2)
+        trend=tk.StringVar(value=f"{cfg['trend_from']}")
+        field(line,trend,8)
+        line.winfo_children()[-1].pack(side="right",ipady=4,padx=14)
+        label(line,t("Стрелка ▲▼ при изменении цены за 7 дней от, % (0 — нет)","Arrow ▲▼ when the price moved in 7 days by, % (0 for none)"),10,side="left",padx=14,pady=9)
+        line=row(m,theme.PANEL,pady=2)
+        style=ttk.Combobox(line,values=[t("Текст","Text"),t("Иконка","Icon"),t("Иконка и текст","Icon and text")],state="readonly",width=16)
+        style.current(coins.STYLES.index(cfg["price_style"]))
+        style.pack(side="right",padx=14)
+        label(line,t("Валюта на ценниках","Currency on the labels"),10,side="left",padx=14,pady=9)
+        each=tk.BooleanVar(value=cfg["stash_per_unit"])
+        tk.Checkbutton(m,text=t("Цена за штуку, а не за всю стопку","Price of one item instead of the stack"),variable=each,bg=theme.BG,fg=theme.INK,selectcolor=theme.FIELD,
+                       activebackground=theme.BG,activeforeground=theme.ACCENT,font=("Segoe UI",10)).pack(anchor="w",pady=6)
+        def number(var):
+            return float(var.get().replace(",",".").strip() or 0)
+        def save():
+            try:
+                found={"stash_floors":[]}
+                for key,amount,unit in rows:
+                    value=[number(amount),price_floor.CURRENCIES[unit.current()]]
+                    if not preferences.limit(value) or key=="stash_floors" and not value[0]:
+                        raise ValueError
+                    if key=="stash_floors":
+                        found[key].append(value)
+                    else:
+                        found[key]=value
+                found["trend_from"]=int(number(trend))
+                if not 0<=found["trend_from"]<=1000:
+                    raise ValueError
+            except (ValueError,OverflowError):
+                messagebox.showerror("Orb Price Vision",t("Введите положительные числа. Ноль можно только там, где это написано.","Enter positive numbers. Zero works only where it says so."),parent=self.win)
+                return
+            cfg.update(found,stash_per_unit=each.get(),price_style=coins.STYLES[style.current()])
+            preferences.save(cfg)
+            self.hide()
+            if hasattr(self,"live"):
+                self.live.pause()
+            note.config(text=t("Сохранено","Saved"))
+        bar=row(m,pady=(4,0))
+        button(bar,t("Сохранить","Save"),save,True)
+        note=label(bar,"",10,theme.MINT,side="left",padx=8)
+
+    def deals_page(self):
+        """Best currency to buy or sell one item; asks poe.ninja only about the item the player picks."""
+        t,m,n=self.tr,self.main,self.ninja
+        label(m,t("Выберите предмет: программа сравнит, за какую валюту его дешевле купить и выгоднее продать.","Pick an item to see which currency buys it cheapest and sells it best."),9,theme.SOFT,pady=(0,8))
+        query=tk.StringVar()
+        bar=row(m)
+        field(bar,query,16,fill="x",expand=True)
+        body=tk.Frame(m,bg=theme.BG)
+        body.pack(fill="both",expand=True,pady=12)
+        box=tk.Listbox(body,width=34,bg=theme.PANEL,fg=theme.INK,selectbackground=theme.SELECT,selectforeground=theme.INK,relief="flat",highlightthickness=0,
+                       activestyle="none",exportselection=False,font=("Segoe UI",10))
+        scroll=ttk.Scrollbar(body,command=box.yview)
+        box.config(yscrollcommand=scroll.set)
+        box.pack(side="left",fill="y")
+        scroll.pack(side="left",fill="y")
+        out=tk.Frame(body,bg=theme.BG)
+        out.pack(side="left",fill="both",expand=True,padx=(16,0))
+        stars=set(storage.read(self.favorites(),[]))
+        items=[(name,cat) for cat in EXCHANGE_CATEGORIES for name,_ in (n._cache.categories.get(cat,[]) if n._cache else [])]
+        items.sort(key=lambda i:(i[0] not in stars,lexicon.fold(self.item_title(i[0]))))
+        shown=[]
+        def search(*_):
+            shown[:]=[i for i in items if lexicon.matches(lexicon.fold(query.get()),i[0])]
+            box.delete(0,"end")
+            box.insert("end",*(("★ " if name in stars else "  ")+self.item_title(name) for name,_ in shown))
+        def say(text,color=None):
+            for old in out.winfo_children():
+                old.destroy()
+            label(out,text,10,color or theme.SOFT).config(wraplength=int(420*self.scale))
+        def pick(_):
+            if not box.curselection():
+                return
+            name,cat=shown[box.curselection()[0]]
+            self.deal=name
+            if not n.enabled:
+                say(t("Для этой вкладки нужны цены из сети. Подключите poe.ninja на вкладке «Обзор».","This page needs online prices. Connect poe.ninja on the Overview page."))
+                return
+            say(t("Загрузка курсов…","Loading rates…"))
+            def load():
+                try:
+                    result=deals.ways(deals.pairs(n.league,cat,name),n.prices().rates)
+                except Exception as exc:
+                    logging.warning("Exchange rates: %s",exc)
+                    result=None
+                self.root.after(0,lambda:out.winfo_exists() and self.deal==name and show(name,result))
+            threading.Thread(target=load,daemon=True).start()
+        def show(name,result):
+            if not result:
+                say(t("Не удалось получить курсы этого предмета. Попробуйте позже.","Could not get the rates of this item. Try again later.") if result is None else
+                    t("По этому предмету нет сделок.","This item has no trades."))
+                return
+            say(self.item_title(name),theme.INK)
+            out.winfo_children()[0].config(font=("Segoe UI",15,"bold"))
+            busy=[r for r in result if not r["thin"]]
+            if len(busy)>1:
+                best,last=busy[0],busy[-1]
+                unit=lambda r:self.units()[r["currency"]]
+                label(out,t(f"Купить дешевле за {unit(best)}, продать выгоднее за {unit(last)}",f"Buy for {unit(best)}, sell for {unit(last)}"),11,theme.MINT,True,pady=(4,0))
+                label(out,t(f"Разница {last['over']:.0%}",f"Difference {last['over']:.0%}"),10,theme.SOFT)
+            for r in result:
+                line=row(out,theme.PANEL,pady=3)
+                label(line,self.local(f"{r['rate']:.4g} {r['currency']}"),13,theme.ACCENT,True,side="left",padx=14,pady=9)
+                label(line,t("мало сделок","few trades") if r["thin"] else t("дешевле всего","cheapest") if r is result[0] else f"+{r['over']:.0%}",10,
+                      theme.SOFT if r["thin"] else theme.MINT if r is result[0] else theme.INK,True,side="right",padx=14)
+                label(line,self.local(f"= {r['cost']:.4g} div"),10,theme.SOFT,side="left")
+            label(out,t("Это средние курсы poe.ninja, а не заказы в игре. Обмен вашей валюты на нужную посчитан по среднему курсу. Перед сделкой сверьтесь с биржей: маленькую разницу съест курс самой сделки.",
+                        "These are poe.ninja averages, not orders in the game. Getting the needed currency is counted at the average rate. Check the in-game exchange first: a small difference is easily lost in the deal itself."),9,theme.SOFT,pady=8).config(wraplength=int(420*self.scale))
+        query.trace_add("write",search)
+        box.bind("<<ListboxSelect>>",pick)
+        search()
+        say(t("Избранное с вкладки «Рынок» стоит первым.","Favourites from the Market page come first.") if items else t("Цен пока нет. Подключите poe.ninja на вкладке «Обзор».","No prices yet. Connect poe.ninja on the Overview page."))
+
+    def welcome(self):
+        t,c,m=self.tr,self.cfg,self.main
+        def finish():
+            self.cfg["welcomed"]=True
+            preferences.save(self.cfg)
+            self.render(0)
+        button(row(m,side="bottom"),t("Готово","Done"),finish,True)   # first, so it is never cut off
+        def setup(**change):
+            if self.configure_app({**self.cfg,**change}):
+                self.render(10)
+        def step(number,done,title,about,choices):
+            card=row(m,theme.PANEL,pady=4)
+            label(card,("✓  " if done else f"{number}.  ")+title,12,theme.MINT if done else theme.INK,True,padx=14,pady=(8,0))
+            label(card,about,9,theme.SOFT,padx=14)
+            bar=row(card,padx=14,pady=(4,9))
+            for text,fn,active in choices:
+                button(bar,text,fn,active)
+        step(1,False,t("Язык","Language"),t("Язык программы. Текст в игре читается на нём же, другой можно выбрать в настройках.","The language of the program and of the game text; a different game language is in Settings."),
+             [(name,lambda k=k:setup(lang=k),c["lang"]==k) for k,name in (("ru","Русский"),("en","English"))])
+        step(2,False,t("Лига","League"),t("Для какой лиги показывать цены.","The league to price for."),
+             [(self.league_title(k),lambda k=k:setup(league=k),c["league"]==k) for k in ("Conquerors of Wraeclast","Standard","Hardcore")])
+        step(3,c["network"],t("Цены","Prices"),t("Цены и значки берутся с poe.ninja. Снимки экрана остаются на этом ПК.","Prices and icons come from poe.ninja. Screens stay on this PC."),
+             [] if c["network"] else [(t("Подключить poe.ninja","Connect poe.ninja"),lambda:setup(network=True),True)])
+        step(4,bool(c["map_area"]),t("Область карты","Map area"),t("Нужна только для модов карт. Зайдите на карту и обведите список свойств. Можно сделать позже на вкладке «Моды карт».","Only for map modifiers. Enter a map and frame the modifier list. Can be done later on the Map mods page."),
+             [(t("Выбрать область на карте","Mark the list on a map"),self.pick_map_area,not c["map_area"])])
+        keys=lambda k:self.local(display_hotkey(self.hotkeys[k]))
+        label(m,t(f"В игре: {keys('hotkey_scan')} — цены в тайнике, {keys('hotkey_price_check')} — цена предмета под курсором, {keys('hotkey_hide')} — скрыть. Игра должна быть в окне без рамки.",
+                  f"In game: {keys('hotkey_scan')} prices the stash, {keys('hotkey_price_check')} the item under the cursor, {keys('hotkey_hide')} hides. Run the game in borderless mode."),10,theme.INK,pady=8).config(wraplength=max(400,self.win.winfo_width()-320))
 
     def themes(self):
         t,cfg=self.tr,self.cfg
@@ -564,8 +732,10 @@ class Dashboard:
         self.configure_app({**data,"network":self.cfg["network"]})
 
     def reset_position(self):
-        self.cfg.update(position=[],map_pos=[])
+        self.cfg.update(position=[],map_pos=[],ritual_pos=[],bar_pos=[])
         preferences.save(self.cfg)
+        if hasattr(self,"live"):
+            self.live.pause()
         if hasattr(self,"watch"):
             self.watch.hide()
         self.position_panel()
@@ -616,7 +786,9 @@ class Dashboard:
         bar=row(self.main)
         button(bar,t("Папка данных","Data folder"),lambda:os.startfile(storage.HOME))
         button(bar,t("Проверить оверлей","Test overlay"),self.loot_panel)
-        button(row(self.main),t("Проверить вкладку","Check tab"),self.check_tab)
+        bar=row(self.main,pady=(7,0))
+        button(bar,t("Проверить вкладку","Check tab"),self.check_tab)
+        button(bar,t("Первый запуск","First steps"),lambda:self.render(10))
 
     def estimate(self,name):
         from tkinter import simpledialog

@@ -12,6 +12,8 @@ MODULES=(
      ("Цены появляются сами рядом со списком комбинаций.","Prices appear by themselves beside the combination list.")),
     ("map_mods","hotkey_map",("Свойства карты","Map modifiers"),
      ("Панель свойств и опасных боссов на карте и для путевого камня по клавише оценки предмета.","Modifiers and dangerous bosses on the map, and for a waystone with the item price key.")),
+    ("deals",None,("Выгодный обмен","Best exchange"),
+     ("Вкладка «Обмен»: за какую валюту дешевле купить и выгоднее продать предмет.","The Exchange page: which currency buys an item cheapest and sells it best.")),
 )
 
 

@@ -1,12 +1,14 @@
 """Gold chest and backpack for the two summary badges."""
+from coins import draw_text
+
+
 def total_badge(c,tag,x,y,text,style,scale,chest):
     size,height=style or (max(10,round(16*scale)),round(39*scale))
     if not style:
         y-=height/2
     unit=max(1,height/32)
     opts=dict(tags=(tag,))
-    tid=c.create_text(x+14*unit,y,text=text,font=("Segoe UI",size,"bold"),
-                      anchor="center",fill="#ffd75e",**opts)
+    tid=draw_text(c,x+14*unit,y,text,("Segoe UI",size,"bold"),"#ffd75e","center",tag)
     l,_,r,_=c.bbox(tid)
     box=(l-34*unit,y-height/2,r+8*unit,y+height/2)
     bg=c.create_rectangle(*box,fill="#14100c",outline="#c8a24a",width=1,**opts)

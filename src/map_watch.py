@@ -18,6 +18,7 @@ import lexicon
 import map_info
 import preferences
 import screen_scan as sc
+from knob import Knob
 from live_scan import INTERVAL, game_rect
 import theme
 
@@ -132,9 +133,9 @@ class MapWatch:
     def __init__(self,app):
         self.app=app
         self.win=None
-        self.knob=None   # the icon shown while Alt is held
         self.hidden=self.moving=False
-        self.grip=None   # where the mouse holds the panel while it is dragged
+        self.game=None   # the game window the panel was drawn for
+        self.knob=Knob(app.root,self.rect,self.move_to,self.keep)
         self.tally=Tally()
         self.log=game_log.AreaLog()
         self.log_due=0
@@ -150,13 +151,11 @@ class MapWatch:
         self.thread=None
         self.token=app.root.after(700,self.tick)
 
-    def handles(self):
-        return [desktop.u.GetParent(win.winfo_id()) for win in (self.win,self.knob) if win]
-
     def hide(self):
         if self.win:
-            self.win.destroy()   # the icon goes with it
-        self.win=self.knob=self.drawn=self.grip=None
+            self.win.destroy()
+        self.win=self.drawn=None
+        self.knob.hide()
 
     def pause(self,seconds):
         """Out of the way of a manual scan; the list itself is kept."""
@@ -224,14 +223,15 @@ class MapWatch:
         while (job:=self.jobs.get()) is not None:
             self.work(*job)
 
-    def work(self,area,box,epoch,ours):
+    def work(self,area,box,epoch):
         mods={}
         try:
             if game_rect()==area and epoch==self.epoch:
                 _,ox,oy,_,_=area
                 x0,y0,x1,y1=box
-                with desktop.hidden_from_capture(ours):
-                    img=ImageGrab.grab(bbox=(ox+x0,oy+y0,ox+x1,oy+y1),all_screens=True,include_layered_windows=False)
+                spot=(ox+x0,oy+y0,ox+x1,oy+y1)
+                with desktop.hidden_from_capture(spot):
+                    img=ImageGrab.grab(bbox=spot,all_screens=True,include_layered_windows=False)
                 mods=read(img)
         except Exception:
             logging.exception("Map area scan")
@@ -262,7 +262,7 @@ class MapWatch:
             self.hide()
         else:
             self.draw(area,box)
-            self.show_knob(area,not self.moving and bool(desktop.u.GetAsyncKeyState(0x12)&0x8000))  # Alt
+            self.knob.tick(not self.moving and desktop.alt_held())
         if self.busy or now<self.due or self.outside() or app._scanning or app._stash_scanning:
             return
         self.busy=True
@@ -270,10 +270,10 @@ class MapWatch:
         if self.thread is None:
             self.thread=threading.Thread(target=self.consume,name="opv-map",daemon=True)
             self.thread.start()
-        self.jobs.put((area,box,self.epoch,self.handles()))
+        self.jobs.put((area,box,self.epoch))
 
     def draw(self,area,box):
-        if self.grip:
+        if self.knob.grip:
             return
         app,cfg=self.app,self.app.cfg
         groups=map_info.shown(map_info.Waystone(mods=self.mods()),cfg)
@@ -284,13 +284,14 @@ class MapWatch:
         self.drawn=look
         if not groups and not self.moving:
             return
+        self.game=area
         self.win=win=tk.Toplevel(app.root,bg=theme.BG,padx=8,pady=4,highlightthickness=1,highlightbackground=theme.ACCENT if self.moving else theme.LINE)
         win.withdraw()
         win.overrideredirect(True)
         win.attributes("-topmost",True,"-alpha",cfg["opacity"])
         if self.moving:
             app.draw_movable(win,groups)
-            self.make_draggable(win,area)
+            self.knob.hold(win)
         else:
             app.draw_compact(win,groups)
         win.update_idletasks()
@@ -306,27 +307,6 @@ class MapWatch:
         win.update_idletasks()
         desktop.transparent(win,not self.moving)  # clicks go to the game
 
-    def show_knob(self,area,on):
-        """A small icon on the corner of the panel; only it takes clicks, the rest still passes them."""
-        if self.grip or not self.win or on==bool(self.knob):
-            return
-        if not on:
-            self.knob.destroy()
-            self.knob=None
-            return
-        self.knob=knob=tk.Toplevel(self.win,bg=theme.ACCENT)
-        knob.withdraw()
-        knob.overrideredirect(True)
-        knob.attributes("-topmost",True)
-        tk.Label(knob,text="✥",font=("Segoe UI",13,"bold"),bg=theme.ACCENT,fg=theme.BG,padx=5).pack()
-        knob.update_idletasks()
-        x,y=self.win.winfo_rootx()-area[1],self.win.winfo_rooty()-area[2]
-        self.place(knob,area,x+self.win.winfo_width()-knob.winfo_reqwidth(),y)
-        knob.deiconify()
-        knob.update_idletasks()
-        desktop.transparent(knob,False)
-        self.make_draggable(self.win,area,knob)
-
     @staticmethod
     def place(win,area,x,y):
         """Put the panel at x, y of the game window, always completely inside it."""
@@ -336,31 +316,19 @@ class MapWatch:
         win.geometry(f"+{ox+x}+{oy+y}")
         return x,y
 
-    def make_draggable(self,win,area,knob=None):
-        """Drag the panel by itself, or by the icon that moves along with it."""
-        _,ox,oy,w,h=area
-        def follow(e):
-            x,y=self.place(win,area,e.x_root-ox-self.grip[0],e.y_root-oy-self.grip[1])
-            if knob:
-                self.place(knob,area,x+win.winfo_width()-knob.winfo_reqwidth(),y)
-            return x,y
-        def press(e):
-            self.grip=e.x_root-win.winfo_rootx(),e.y_root-win.winfo_rooty()
-        def drag(e):
-            if self.grip:
-                follow(e)
-        def release(e):
-            if self.grip:
-                x,y=follow(e)
-                self.grip=None
-                self.app.cfg["map_pos"]=[round(x/w,4),round(y/h,4)]
-                preferences.save(self.app.cfg)
-        held=knob or win
-        held.config(cursor="fleur")
-        # Labels pass their mouse events on to the window they are in.
-        held.bind("<ButtonPress-1>",press)
-        held.bind("<B1-Motion>",drag)
-        held.bind("<ButtonRelease-1>",release)
+    def rect(self):
+        win=self.win
+        return win and (win.winfo_rootx(),win.winfo_rooty(),win.winfo_width(),win.winfo_height())
+
+    def move_to(self,x,y):
+        _,ox,oy,_,_=self.game
+        x,y=self.place(self.win,self.game,x-ox,y-oy)
+        return ox+x,oy+y
+
+    def keep(self,x,y):
+        _,ox,oy,w,h=self.game
+        self.app.cfg["map_pos"]=[round((x-ox)/w,4),round((y-oy)/h,4)]
+        preferences.save(self.app.cfg)
 
 
 def choose_area(app,img,origin,done):

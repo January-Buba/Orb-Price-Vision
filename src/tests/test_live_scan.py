@@ -106,13 +106,15 @@ def test_one_missed_frame_does_not_blink():
         assert drawn[2:]==[["Other"],None]
 
 
-def test_own_labels_are_hidden_only_for_the_grab():
+def test_own_windows_are_hidden_only_for_the_grab():
     calls=[]
-    with patch.object(live.desktop.u,"SetWindowDisplayAffinity",side_effect=lambda h,v:calls.append((h,v))):
+    with patch.object(live.desktop,"own_windows",return_value=[5]) as own, \
+         patch.object(live.desktop.u,"SetWindowDisplayAffinity",side_effect=lambda h,v:calls.append((h,v))):
         try:
-            with live.desktop.hidden_from_capture([5]):
+            with live.desktop.hidden_from_capture((0,0,9,9)):
                 assert calls==[(5,0x11)]
                 raise OSError
         except OSError:
             pass
+    own.assert_called_once_with((0,0,9,9))
     assert calls==[(5,0x11),(5,0)]

@@ -2,6 +2,7 @@ import os
 # Tiny template matrices should not fan out across all CPU cores during gameplay.
 os.environ["OPENBLAS_NUM_THREADS"]="1"
 os.environ["MKL_NUM_THREADS"]="1"
+import re
 import sys
 import time
 import ctypes
@@ -23,7 +24,8 @@ import live_scan
 import map_info
 import map_watch
 import modules
-import price_floor
+import coins
+from knob import Knob
 import stash_layouts
 import tab_check
 import tkinter as tk
@@ -54,8 +56,14 @@ class Vision(Dashboard,Overlay):
         self.tray=None
         self.init_ui()
         self.win.attributes("-alpha",1.0)
+        self.knobs=(Knob(self.root,self.panel_rect,self.move_panel,self.keep_panel),Knob(self.root,self.bar_rect,self.move_bar,self.keep_bar))
         if SMOKE:
             self.root.after(750,self.smoke)
+        else:
+            self.knob_tick()
+            if not self.cfg["welcomed"]:
+                self.win.update_idletasks()   # the page wraps its text by the window width
+                self.render(10)
 
     def tr(self,ru,en):
         return ru if self.cfg["lang"]=="ru" else en
@@ -69,6 +77,10 @@ class Vision(Dashboard,Overlay):
 
     def local(self,text):
         return (locales.translate if self.cfg["lang"]=="ru" else locales.abbreviate)(text,self.units())
+
+    def priced(self,text):
+        """A price for the labels over the game: currency as text, picture or both."""
+        return self.local(coins.mark(text,self.cfg["price_style"],self.units()))
 
     def units(self):
         return {"chaos":self.cfg["short_chaos"],"ex":self.cfg["short_exalted"],"div":self.cfg["short_divine"]}
@@ -111,35 +123,82 @@ class Vision(Dashboard,Overlay):
         if hasattr(self,"live"):
             self.live.pause()
             self.watch.move(False)
+        if key=="deals":   # its page appears in the menu
+            self.render()
 
     def floor_bar(self,paint):
-        """Price buttons in the empty strip under the stash; paint(choice) redraws the labels."""
+        """Price buttons in the empty strip under the stash; paint() redraws the labels."""
         win=self.labels.bar=tk.Toplevel(self.root,bg=theme.BG,padx=6,pady=5,highlightthickness=1,highlightbackground=theme.LINE)
         win.withdraw()
         win.overrideredirect(True)
         win.attributes("-topmost",True)
-        titles=[self.tr("Все","All"),*(self.local(f"{least} {currency}")+"+" for least,currency in price_floor.FLOORS)]
+        cfg=self.cfg
         def show():
             for old in win.winfo_children():
                 old.destroy()
+            titles=[self.tr("Все","All"),*(self.priced(f"{least:g} {currency}")+"+" for least,currency in cfg["stash_floors"])]
             for i,title in enumerate(titles):
-                button(win,title,lambda i=i:choose(i),i==self.cfg["stash_floor"],padx=2)
-            paint(self.cfg["stash_floor"])
-        def choose(i):
-            self.cfg["stash_floor"]=i
-            preferences.save(self.cfg)
+                amount,*mark=re.split("([\ue001-\ue003])",title)
+                b=button(win,title,lambda i=i:choose(stash_floor=i),i==cfg["stash_floor"],padx=2)
+                if mark:   # a button holds one picture on one side of its text
+                    b.config(text=amount.strip()+"+"+("  "+mark[1].strip("+ ")).rstrip(),image=coins.picture(mark[0],round(b.winfo_fpixels("14p"))),compound="right")
+            button(win,self.tr("за шт.","each") if cfg["stash_per_unit"] else self.tr("за стопку","per stack"),
+                   lambda:choose(stash_per_unit=not cfg["stash_per_unit"]),padx=(12,2))
+            paint()
+        def choose(**change):
+            cfg.update(change)
+            preferences.save(cfg)
             show()
+            win.update_idletasks()
+            self.move_bar(*self.bar_rect()[:2])   # the last button changes its width
         show()
         win.update_idletasks()
-        ox,oy,w,h=screen_scan.capture_origin()
-        h=h or win.winfo_screenheight()
-        x,y=ox+max(0,round(.304*h-win.winfo_reqwidth()/2)),oy+round(.737*h)
-        win.geometry(f"+{x}+{y}")
+        ox,oy,w,h=self.screen()
+        fx,fy=cfg["bar_pos"] or ((.304*h-win.winfo_reqwidth()/2)/w,.737)
+        self.move_bar(round(ox+fx*w),round(oy+fy*h))
         win.deiconify()
         win.update_idletasks()
         desktop.transparent(win,False)
-        # A click on the buttons must not hide the labels.
-        self._panel_bounds=x,y,win.winfo_width(),win.winfo_height()
+
+    def screen(self):
+        """The monitor of the last scan."""
+        x,y,w,h=screen_scan.capture_origin()
+        return x,y,w or self.root.winfo_screenwidth(),h or self.root.winfo_screenheight()
+
+    def bar_rect(self):
+        bar=self.labels.bar
+        return bar and (bar.winfo_rootx(),bar.winfo_rooty(),bar.winfo_reqwidth(),bar.winfo_reqheight())
+
+    def move_bar(self,x,y):
+        ox,oy,w,h=self.screen()
+        width,height=self.bar_rect()[2:]
+        x,y=max(ox,min(x,ox+w-width)),max(oy,min(y,oy+h-height))
+        self.labels.bar.geometry(f"+{x}+{y}")
+        self._panel_bounds=x,y,width,height   # a click on the buttons must not hide the labels
+        return x,y
+
+    def keep_bar(self,x,y):
+        ox,oy,w,h=self.screen()
+        self.cfg["bar_pos"]=[round((x-ox)/w,4),round((y-oy)/h,4)]
+        preferences.save(self.cfg)
+
+    def panel_rect(self):
+        if self.root.winfo_viewable() and not self.cfg["locked"]:
+            return self.root.winfo_rootx(),self.root.winfo_rooty(),self.root.winfo_width(),self.root.winfo_height()
+
+    def move_panel(self,x,y):
+        self.root.geometry(f"+{x}+{y}")
+        self._panel_bounds=x,y,self.root.winfo_width(),self.root.winfo_height()
+        return x,y
+
+    def keep_panel(self,x,y):
+        self.cfg["position"]=[x,y]
+        preferences.save(self.cfg)
+
+    def knob_tick(self):
+        self.root.after(150,self.knob_tick)
+        for knob in self.knobs:
+            knob.tick(desktop.alt_held())
 
     def clip_action(self):
         if not self._busy:
@@ -312,7 +371,8 @@ class Vision(Dashboard,Overlay):
             messagebox.showerror("Orb Price Vision",self.tr("Игра не была активным окном. Попробуйте ещё раз.","The game was not the active window. Try again."),parent=self.win)
             return
         _,x,y,w,h=area
-        img=ImageGrab.grab(bbox=(x,y,x+w,y+h),all_screens=True,include_layered_windows=False).convert("RGB")
+        with desktop.hidden_from_capture((x,y,x+w,y+h)):
+            img=ImageGrab.grab(bbox=(x,y,x+w,y+h),all_screens=True,include_layered_windows=False).convert("RGB")
         def done(chosen):
             if not chosen:
                 self.restore()
@@ -424,7 +484,7 @@ class Vision(Dashboard,Overlay):
         import numpy
         result={"numpy":numpy.__version__,"ocr":[lang.language_tag for lang in OcrEngine.available_recognizer_languages],
                 "hotkeys":len(self._hotkey_handles)}
-        for i in range(8):
+        for i in range(11):
             self.render(i)
             self.win.update()
             if "--screens" in sys.argv:

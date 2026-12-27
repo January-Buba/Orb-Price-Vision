@@ -28,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 import time
 import tkinter as tk
 import webbrowser
+import coins
 from pathlib import Path
 
 import keyboard  # global hotkeys + sending Ctrl+C
@@ -545,7 +546,7 @@ def clamp_pill_left(left, width, screen_width, margin=2):
 
 
 def label_specs(slot_results, rates, highlight_best=False,
-                price=format_price):
+                price=None):
     """Pure layout: [(x, y, text, color)] anchored bottom-right of slot.
 
     Per-stack total, Pierre's price rule via format_price. Color:
@@ -580,7 +581,7 @@ def label_specs(slot_results, rates, highlight_best=False,
             color = "#ffffff"
         else:
             color = "#b8ab90"
-        text = price(total, rates)
+        text = price(s) if price else format_price(total, rates)
         if is_best:
             text = "★ " + text
             color = "#ffd75e"
@@ -1175,7 +1176,7 @@ class LabelOverlay:
             print(f"[labels] click-through setup failed: {e!r} "
                   "(labels still draw; Esc hides them)")
 
-    def draw(self, specs, unrecognized_rects=(), totals=()):
+    def draw(self, specs, unrecognized_rects=(), totals=(), frames=()):
         print(f"[labels] drawing {len(specs)} price labels; "
               f"first specs: {specs[:3]}")
         try:
@@ -1206,14 +1207,18 @@ class LabelOverlay:
             # 2026-12-21: pills too big at 1080p). 1440p = 1.0.
             scale = min(1.0, max(0.6, (oh or 1440) / 1440))
             font = ("Segoe UI", max(8, round(11 * scale)), "bold")
+            for x, y, w, h in frames:   # dear items
+                c.create_rectangle(x, y, x + w, y + h, outline="#ffd75e",
+                                   width=max(2, round(4 * scale)), tags=(tag,))
             for spec in specs:
                 x, y, text, color = spec[:4]
                 sfont = ("Segoe UI", max(8, round(spec[4] * scale)),
                          "bold") if len(spec) > 4 else font
                 left = len(spec) > 5 and spec[5] == "left"
-                tid = c.create_text(x, y, text=text, font=sfont,
-                                    anchor="sw" if left else "se",
-                                    fill=color, tags=(tag,))
+                if not left and coins.crowded(text):  # picture and name must fit a slot
+                    sfont = (sfont[0], max(8, round(sfont[1] * .8)), "bold")
+                tid = coins.draw_text(c, x, y, text, sfont, color,
+                                      "sw" if left else "se", tag)
                 bbox = c.bbox(tid)
                 if bbox:
                     pad = max(2, round(4 * scale))
@@ -1254,10 +1259,9 @@ class LabelOverlay:
                     continue
                 if style:
                     font_size, box_h = style
-                    tid = c.create_text(
-                        x, y, text=text, anchor="center",
-                        font=("Segoe UI", font_size, "bold"),
-                        fill=theme.GLOW, tags=(tag,))
+                    tid = coins.draw_text(
+                        c, x, y, text, ("Segoe UI", font_size, "bold"),
+                        theme.GLOW, "center", tag)
                     bbox = c.bbox(tid)
                     if bbox:
                         x0, _y0, x1, _y1 = bbox
@@ -1275,9 +1279,8 @@ class LabelOverlay:
                         c.tag_lower(pill, tid)
                         rects.append(pr)
                     continue
-                tid = c.create_text(x, y, text=text, font=total_font,
-                                    anchor="s", fill=theme.GLOW,
-                                    tags=(tag,))
+                tid = coins.draw_text(c, x, y, text, total_font,
+                                      theme.GLOW, "s", tag)
                 bbox = c.bbox(tid)
                 if bbox:
                     x0, y0, x1, y1 = bbox
@@ -1817,8 +1820,8 @@ class Overlay:
         too. Either way Esc / click hide everything (timeout only
         if label_timeout_enabled):
         labels-only mode arms the same auto-hide with no panel
-        bounds, so any click clears the pills. by_floor(choice)
-        gives the labels for a price button under the stash."""
+        bounds, so any click clears the pills. by_floor()
+        gives labels and frames for the price buttons under the stash."""
         if getattr(self, "_defer_scan_results", False):
             # Smart scan may retry/fall back on the same screenshot:
             # capture, don't draw intermediate (possibly false)
@@ -1829,7 +1832,8 @@ class Overlay:
             return
         if hasattr(self,"local"):
             def localized(rows):
-                return [(x,y,self.local(text),*rest) for x,y,text,*rest in rows]
+                price=getattr(self,"priced",self.local)
+                return [(x,y,price(text),*rest) for x,y,text,*rest in rows]
             specs,totals=localized(specs),localized(totals)
         if self.cfg.get("show_scan_panel", False):
             self.show(panel_title, panel_body, auto_hide=True)
@@ -1841,8 +1845,11 @@ class Overlay:
             self.root.withdraw()
             self._panel_bounds = None
             if by_floor and hasattr(self, "floor_bar"):
-                self.floor_bar(lambda choice: self.labels.draw(
-                    localized(by_floor(choice)), unrecognized, totals))
+                def paint():
+                    found, frames = by_floor()
+                    self.labels.draw(localized(found), unrecognized,
+                                     totals, frames)
+                self.floor_bar(paint)
             else:
                 self.labels.draw(specs, unrecognized, totals)
             self._arm_auto_hide()
@@ -1945,13 +1952,11 @@ class Overlay:
             if busy:
                 print("[smart] press ignored, scan already running")
                 return
-            had_labels=bool(getattr(getattr(self,"labels",None),"pill_rects",()))
             self.hide()
-            if had_labels:
-                try:
-                    ctypes.windll.dwmapi.DwmFlush()
-                except (AttributeError,OSError):
-                    pass
+            try:
+                ctypes.windll.dwmapi.DwmFlush()
+            except (AttributeError,OSError):
+                pass
             if hasattr(self, "game_active") and not self.game_active():
                 self._scanning = self._stash_scanning = False
                 return
@@ -2491,6 +2496,10 @@ class Overlay:
                 # specs used to suppress OCR pills entirely — a false
                 # icon match hid the Runeshape rows, 2026-12-20).
                 icon_slots = icon_result["slots"] if icon_result else []
+                if ritual and "ritual_floor" in self.cfg:
+                    import price_floor
+                    icon_slots = price_floor.over(
+                        icon_slots, self.cfg["ritual_floor"], ninja.rates)
                 specs = label_specs(
                     icon_slots if ritual else ctrlf_label_slots(matches, icon_slots, img.width, img.height),
                     ninja.rates, highlight_best=True)
@@ -2729,9 +2738,10 @@ class Overlay:
                     import price_floor
                     stash, bag = result["slots"], (
                         inv_result or {}).get("slots", [])
-                    by_floor = lambda choice: (
-                        price_floor.specs(stash, ninja.rates, choice)
-                        + label_specs(bag, ninja.rates))
+                    def by_floor():
+                        found, frames = price_floor.specs(
+                            stash, ninja.rates, ninja.changes, self.cfg)
+                        return found + label_specs(bag, ninja.rates), frames
                 if self.cfg.get("stash_labels_unrecognized"):
                     unrec = ((result.get("unrecognized_rects", [])
                               if result else [])
