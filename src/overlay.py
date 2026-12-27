@@ -98,7 +98,7 @@ DEFAULT_CONFIG = {
     # reward pick. Set true to also open the full panel
     # window with the sorted item list + totals.
     "show_scan_panel": False,
-    # Ctrl+F results: hide labels + panel on any mouse click
+    # Ctrl+F results: hide labels + panel on a left/right/middle click
     # (e.g. swapping stash tab). Click-only by default — results stay
     # until a click (or Esc). A timeout is opt-in: it only applies
     # when "label_timeout_enabled" is true, so an old config carrying
@@ -398,14 +398,14 @@ def should_hide_on_click(now: float, armed_at, x: int, y: int,
 
 
 class GlobalClickWatcher:
-    """Windows WH_MOUSE_LL hook reporting mouse-button presses.
+    """Windows WH_MOUSE_LL hook reporting left/right/middle presses.
 
     Observe-only: the callback always forwards via CallNextHookEx, so
     clicks are never blocked or delayed beyond a trivial check, and
     nothing is sent to the game. Injected (synthetic) clicks are
     ignored. No-op off Windows. Runs its own message-loop thread."""
 
-    _DOWN_MESSAGES = (0x0201, 0x0204, 0x0207, 0x020B)  # L/R/M/X down
+    _DOWN_MESSAGES = (0x0201, 0x0204, 0x0207)  # L/R/M down; side buttons are often push-to-talk
     _LLMHF_INJECTED = 0x1
 
     def __init__(self, callback):

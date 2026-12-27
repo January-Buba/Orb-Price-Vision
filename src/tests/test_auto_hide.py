@@ -198,6 +198,11 @@ def test_click_watcher_noop_off_windows():
     assert watcher.start() is False
 
 
+def test_side_buttons_do_not_hide_labels():
+    # Left, right and middle only: side buttons are often push-to-talk.
+    assert overlay.GlobalClickWatcher._DOWN_MESSAGES == (0x0201, 0x0204, 0x0207)
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
