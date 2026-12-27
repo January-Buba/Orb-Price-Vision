@@ -10,7 +10,7 @@ NAMES=("Client.txt","KakaoClient.txt")
 TAIL=8_000_000  # the log can be hundreds of megabytes; the last area is near its end
 # Matched from the start of the line, so nobody can fake it in chat.
 AREA=re.compile(rb'^\S+ \S+ \d+ \w+ \[\w+ Client \d+\] Generating level \d+ area "([^"\r\n]+)" with seed (\d+)\r?\n',re.M)
-MAPS=("Map","ExpeditionLogBook","ExpeditionSubArea","Breach","Ritual","Abyss_","Conquerors_","ChayulaLeague")
+MAPS=("Map","ExpeditionLogBook","ExpeditionSubArea","Breach","Ritual","Abyss_","Conquerors_","ChayulaLeague","Delirium_")
 
 
 def is_map(area):

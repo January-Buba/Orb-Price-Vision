@@ -45,7 +45,7 @@ def test_warning_only_for_chosen_bosses_that_are_there():
     assert map_info.bosses(None,cfg)==map_info.bosses(("MapNecropolis",7),cfg)=={}
     assert map_info.bosses(("MapNecropolis",7),{"map_levels":{"boss-tycho-the-black-praetor":3}})
     assert map_info.bosses(("MapRiverside",7),{"map_levels":{zekoa:0}})=={}
-    assert game_log.is_map(("Conquerors_Docks_Endgame",7)) and not game_log.is_map(("G_Endgame_Town",1))
+    assert game_log.is_map(("Conquerors_Docks_Endgame",7)) and game_log.is_map(("Delirium_Act1Town",7)) and not game_log.is_map(("G_Endgame_Town",1))
 
 
 def test_list_follows_the_map():
