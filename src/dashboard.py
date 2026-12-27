@@ -1,20 +1,47 @@
 import tkinter as tk
 from market_art import MarketArt
-from PIL import Image,ImageTk
+from PIL import Image,ImageTk,ImageDraw
 from tkinter import ttk, colorchooser, filedialog, messagebox
 from pathlib import Path
 import os
 import sys
-import time
 import preferences
 import storage
 import desktop
 import lexicon
 import map_info
-from overlay import display_hotkey, format_price, _fmt_duration
+import game_log
+from overlay import display_hotkey, format_price
 from price_sources import EXCHANGE_CATEGORIES, UNIQUE_CATEGORIES
 
 import theme
+
+
+def symbol(parent,code,size,color):
+    """Render Windows line icons separately from translated button text."""
+    from PIL import ImageDraw,ImageFont
+    side=round(size*parent.winfo_fpixels("1i")/96)
+    try:
+        font=ImageFont.truetype(str(Path(os.environ["WINDIR"])/"Fonts"/"segmdl2.ttf"),side*3)
+    except (OSError,KeyError):
+        return ""
+    art=Image.new("RGBA",(side*4,side*4))
+    ImageDraw.Draw(art).text((side*2,side*2),chr(code),font=font,fill=color,anchor="mm")
+    return ImageTk.PhotoImage(art.resize((side,side),Image.Resampling.LANCZOS),master=parent)
+
+
+def orbital_art(image,size):
+    """Two thin arcs around the original currency artwork, rendered once per theme."""
+    s=size*3
+    disc=Image.new("RGBA",(s,s))
+    pen=ImageDraw.Draw(disc)
+    ink=tuple(theme.rgb(theme.ACCENT))
+    pen.ellipse((4,4,s-5,s-5),fill=(*ink,16),outline=(*ink,54),width=3)
+    for start in (125,305):
+        pen.arc((4,4,s-5,s-5),start,start+62,fill=(*ink,180),width=4)
+    d=round(.76*s)
+    disc.alpha_composite(image.convert("RGBA").resize((d,d),Image.Resampling.LANCZOS),((s-d)//2,)*2)
+    return ImageTk.PhotoImage(disc.resize((size,size),Image.Resampling.LANCZOS))
 
 
 def row(parent, color=None, **layout):
@@ -60,6 +87,7 @@ class Dashboard:
         win.minsize(min(width,780),min(height,540))
         self.scale=scale
         self.style_widgets()
+        self.session = game_log.Session()
         self.page = 0
         self.query = tk.StringVar()
         self.category = tk.StringVar(value="∗")
@@ -103,43 +131,114 @@ class Dashboard:
         if self.page==1:
             self.populate()
 
-    def render(self, page=None):
-        if page is not None:
-            if page!=self.page:
-                self.sort_column=1 if page in (2,5) else 2
-                self.desc=page!=5
-            self.page = page
-        t = self.tr
+    pages=(0,1,7,5,6,3,4)
+    appraisal=None
+
+    def open_appraisal(self,item):
+        from appraisal import Appraisal
+        self.hide()
+        self.appraisal=Appraisal(self,item)
+        self.render(7)
+        self.restore()
+
+    def appraisal_page(self):
+        from appraisal import Appraisal
+        if self.appraisal is None:
+            self.appraisal=Appraisal(self,getattr(self,"last_appraised",None))
+        self.appraisal.render()
+
+
+    def build_shell(self):
+        t=self.tr
         for w in self.win.winfo_children():
             w.destroy()
+        self.cached={}
+        self.nav={}
+        self.nav_icons={}
+        self.main=None
         side = tk.Frame(self.win,bg=theme.SIDE)
         side.pack(side="left",fill="y")
         logo = row(side,pady=(20,16),padx=20)
         tk.Label(logo,image=self.mark,bg=theme.SIDE).pack(side="left")
-        label(logo,"  Orb Price\n  Vision",14,theme.INK,True,side="left")
-        names = [t("Обзор","Overview"),t("Рынок","Market"),t("Добыча","Loot"),t("Настройки","Settings"),t("Диагностика","Diagnostics"),t("Моды карт","Map mods"),t("Тема","Theme")]
-        for i in (0,1,2,5,6,3,4):
-            name,symbol=names[i],"◈≋◇⚙ⓘ▦◐"[i]
-            b = button(side,f"{symbol}    {name}",lambda i=i:self.render(i),self.page==i,
-                       side="top",fill="x",padx=12,pady=2)
-            active=i==self.page
-            tint=theme.SELECT if active else theme.SIDE
-            b.config(anchor="w",pady=6,bg=tint,fg=theme.ACCENT if active else theme.SOFT,
-                     font=("Segoe UI",11,"bold" if active else "normal"))
+        brand=tk.Frame(logo,bg=theme.SIDE)
+        brand.pack(side="left",padx=(10,0))
+        label(brand,"Orb Price",14,theme.INK,True)
+        label(brand,"V I S I O N",9,theme.ACCENT,True)
+        row(side,theme.FIELD,padx=16,pady=(0,12)).config(height=1)
+        self.names={0:t("Обзор","Overview"),1:t("Рынок","Market"),3:t("Настройки","Settings"),
+                    4:t("Диагностика","Diagnostics"),5:t("Моды карт","Map mods"),6:t("Тема","Theme"),7:t("Оценка","Appraisal")}
+        for i in self.pages:
+            if i==6:
+                row(side,theme.FIELD,padx=16,pady=10).config(height=1)
+            code=(0xE80F,0xE9D2,0,0xE713,0xE9D9,0xE707,0xE790,0xE721)[i]
+            self.nav_icons[i]=[symbol(side,code,23,color) for color in (theme.SOFT,theme.ACCENT)]
+            b=button(side,"   "+self.names[i],
+                     lambda i=i: self.render(i) if i!=self.page else None,
+                     side="top",fill="x",padx=12,pady=2)
+            self.nav[i]=b
+            b.marker=tk.Frame(b,width=3,bg=theme.ACCENT)
+            b.config(anchor="w",compound="left",pady=8,font=("Segoe UI Semibold",11))
             b.bind("<Enter>",lambda e:e.widget.config(bg=theme.HOVER,fg=theme.INK))
-            b.bind("<Leave>",lambda e,bg=tint,fg=theme.ACCENT if active else theme.SOFT:e.widget.config(bg=bg,fg=fg))
-        label(side,"  v1.2.1    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
+            b.bind("<Leave>",lambda e,i=i:self.highlight(i))
+        label(side,"  v1.5.1    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
         button(side,t("В трей","To tray"),self.to_tray,side="bottom",fill="x",padx=12)
         button(side,t("Горячие клавиши","Hotkeys"),self.settings_panel,side="bottom",fill="x",padx=12,pady=8)
-        self.main = m = tk.Frame(self.win,bg=theme.BG)
-        m.pack(fill="both",expand=True,padx=26,pady=20)
-        header = row(m,pady=(0,16))
-        label(header,names[self.page],22,theme.INK,True,side="left")
-        self.status = label(header,"",10,theme.MINT,side="right",pady=10)
-        self.indicator()
+        self.host=tk.Frame(self.win,bg=theme.BG)
+        self.host.pack(fill="both",expand=True,padx=26,pady=20)
         self.trade_btn.config(text=t("Торговля","Open Trade"))
         self.close_btn.config(text=self.local(self._close_btn_text()))
-        (self.home,self.market,self.history,self.settings,self.help,self.map_mods,self.themes)[self.page]()
+
+    def highlight(self,i):
+        active=self.page==i
+        marker=self.nav[i].marker
+        if active:
+            marker.place(x=0,rely=.22,relheight=.56)
+        else:
+            marker.place_forget()
+        self.nav[i].config(image=self.nav_icons[i][active],bg=theme.SELECT if active else theme.SIDE,
+                           fg=theme.ACCENT if active else theme.SOFT)
+
+    def render(self,page=None):
+        # Keep navigation fixed and raise ready frames without remapping their children.
+        key=(self.cfg["lang"],self.cfg["theme"],self.cfg["accent"],self.scale)
+        if key!=getattr(self,"shell_key",None):
+            self.build_shell()
+            self.shell_key=key
+        old=self.main
+        previous=self.page
+        if page is not None and previous!=page:
+            self.sort_column=1 if page==5 else 2
+            self.desc=page!=5
+            self.page=page
+        for i in self.pages:
+            self.highlight(i)
+        page=self.page
+        if page in self.cached:
+            self.main,self.status=self.cached[page]
+            if page==0:
+                self.refresh_home()
+            else:
+                self.tree,self.note,self.results,self.desc,self.sort_column=self.market_state
+                if self.market_snapshot is not self.ninja._cache or self.market_query!=self.query.get():
+                    self.populate()
+        else:
+            self.main=tk.Frame(self.host,bg=theme.BG)
+            header=row(self.main,pady=(0,16))
+            label(header,self.names[page],22,theme.INK,True,side="left")
+            self.status=label(header,"",10,theme.MINT,side="right",pady=6)
+            self.status.config(bg=theme.PANEL,padx=12,pady=6)
+            {0:self.home,1:self.market,3:self.settings,4:self.help,5:self.map_mods,6:self.themes,7:self.appraisal_page}[page]()
+            if page in (0,1):
+                self.cached[page]=(self.main,self.status)
+        self.indicator()
+        if old is not self.main:
+            if not self.main.winfo_manager():
+                self.main.place(x=0,y=0,relwidth=1,relheight=1)
+            self.main.lift()
+            if old is not None:
+                self.main.focus_set()
+                if previous not in self.cached or self.cached[previous][0] is not old:
+                    old.destroy()
 
     def league_title(self,league):
         return self.tr({"Conquerors of Wraeclast":"Завоеватели Рэкласта","Standard":"Стандарт","Hardcore":"Хардкор"}.get(league,league),league)
@@ -151,63 +250,107 @@ class Dashboard:
         n = self.ninja
         state = {"online":self.tr("На связи","Online"),"offline":self.tr("Локально","Offline"),"partial":self.tr("Часть цен","Partial")}[n.status]
         game=self.tr("Игра найдена","Game found") if desktop.game_window() else self.tr("Игра не найдена","Game not found")
-        self.status.config(text=f"●  {game}    /    {self.league_title(self.cfg['league'])}    /    {state}",fg=theme.MINT if n.status=="online" else theme.ACCENT)
+        self.status.config(text=f"●  {game}   ·   {self.league_title(self.cfg['league'])}   ·   {state}",fg=theme.MINT if n.status=="online" else theme.ACCENT)
 
     def tick(self):
         current = (self.ninja.status,self.ninja.fetched_at,self.ninja.last_checked_at,desktop.game_window())
         if current != self.last_state:
             self.last_state = current
+            if self.ninja._cache:
+                self.rates=self.ninja._cache.rates
             self.indicator()
             self.changed()
         if self.page==0 and self.win.winfo_viewable():
-            self.timer.config(text=self.local(_fmt_duration(self.loot.stats()["session_seconds"])))
-        self.root.after(2000,self.tick)
+            self.refresh_home()
+        self.root.after(1000,self.tick)
 
     def changed(self):
         if self.page==0:
             self.refresh_home()
-        elif self.page in (1,2):
+        elif self.page==1 and self.market_snapshot is not self.ninja._cache:
             self.populate()
 
     def refresh_home(self):
         n=self.ninja
-        self.age_label.config(text="poe.ninja    /    "+self.local(n.age_text()))
+        age=self.tr("Проверка цен…","Checking prices…") if n.enabled and n._refreshing else self.local(n.age_text())
+        if age!=self.last_age:
+            self.age_label.config(text="poe.ninja   ·   "+age)
+            self.last_age=age
+        for widget,value in zip(self.stat_values,self.session.values()):
+            if widget["text"]!=value:
+                widget.config(text=value)
         rates=n._cache.rates if n._cache else {}
-        for widget,value in zip(self.exchange_values,[1,rates.get("chaos"),rates.get("exalted")]):
-            number=f"{value:g}" if value else "—"
-            widget.config(text=number.replace(".",",") if self.cfg["lang"]=="ru" else number)
-        stats=self.loot.stats()
-        for widget,value in zip(self.stat_values,[_fmt_duration(stats["session_seconds"]),f"#{self.loot.current_map}",
-            f"{self.loot.total_divine:.3g} div","—" if stats["div_per_hour"] is None else f'{stats["div_per_hour"]:.2g} div']):
-            widget.config(text=self.local(value))
+        values=(1,rates.get("chaos"),rates.get("exalted"))
+        if not values[self.base_currency]:
+            self.base_currency=0
+        snapshot=(values,self.base_currency)
+        if self.exchange_snapshot==snapshot:
+            return
+        self.exchange_snapshot=snapshot
+        for i,(card,icon,amount,caption) in enumerate(self.exchange_cards):
+            active=i==self.base_currency
+            value=values[i]/values[self.base_currency] if values[i] else None
+            number=f"{value:.5g}" if value else "—"
+            bg=theme.SELECT if active else theme.SIDE
+            card.config(bg=bg,highlightbackground=theme.ACCENT if active else theme.FIELD)
+            for w in (icon,amount,caption):
+                w.config(bg=bg)
+            amount.config(fg=theme.ACCENT if active else theme.INK,
+                          text=number.replace(".",",") if self.cfg["lang"]=="ru" else number)
+
 
     def home(self):
         m,t,n = self.main,self.tr,self.ninja
+        self.last_age=self.exchange_snapshot=None
         banner = row(m,theme.PANEL)
-        tk.Frame(banner,bg=theme.ACCENT,height=2).pack(fill="x")
-        info = row(banner,padx=20,pady=(16,2))
-        label(info,t("КУРС ОБМЕНА","EXCHANGE RATE"),9,theme.ACCENT,True,side="left")
-        self.age_label=label(info,"",9,theme.SOFT,side="right")
-        exchange=row(banner,padx=20,pady=(8,20))
-        self.exchange_values=[]
+        banner.config(highlightthickness=1,highlightbackground=theme.FIELD)
+        info = row(banner,padx=16,pady=(12,0))
+        label(info,t("Курс обмена","Exchange rates"),12,theme.INK,True,side="left")
+        label(info,t("Выберите базовую сферу","Select a base orb"),9,theme.SOFT,side="left",padx=12,pady=4)
+        self.age_label=label(info,"",9,theme.SOFT,side="right",pady=4)
+        exchange=row(banner,padx=16,pady=(10,14))
+        self.base_currency=getattr(self,"base_currency",0)
+        self.exchange_cards=[]
         self.orbs=[]
+        def select(index):
+            self.base_currency=index
+            self.refresh_home()
         for i,(slug,title) in enumerate([("divine",t("Божественная сфера","Divine Orb")),
                                          ("chaos",t("Сфера хаоса","Chaos Orb")),
                                          ("exalted",t("Сфера возвышения","Exalted Orb"))]):
-            if i:
-                label(exchange,"=",17,theme.SOFT,side="left",padx=(4,16))
-            cell=tk.Frame(exchange,bg=banner["bg"])
-            cell.pack(side="left",expand=True,fill="x")
+            exchange.columnconfigure(i,weight=1,uniform="currency")
+            card=tk.Frame(exchange,bg=theme.SIDE,highlightthickness=1,takefocus=True,
+                          highlightcolor=theme.GLOW,cursor="hand2")
+            card.grid(row=0,column=i,sticky="nsew",padx=(0,8 if i<2 else 0))
+            card.columnconfigure(1,weight=1)
+            icon=tk.Label(card,bg=theme.SIDE)
+            icon.grid(row=0,column=0,rowspan=2,padx=(10,6))
             try:
-                with Image.open(storage.HOME/"icons"/(slug+"-orb.webp")) as im:
-                    icon=ImageTk.PhotoImage(im.convert("RGBA").resize((46,46),Image.Resampling.LANCZOS))
-                self.orbs.append(icon)
-                tk.Label(cell,image=icon,bg=cell["bg"]).pack(side="left",padx=(0,8))
+                size=round(58*self.scale)
+                with Image.open(lexicon.ASSETS/(slug+"-orb.webp")) as im:
+                    art=orbital_art(im,size)
+                self.orbs.append(art)
+                icon.config(image=art)
             except OSError:
                 pass
-            self.exchange_values.append(label(cell,"",19,theme.INK,True))
-            label(cell,title,10,theme.SOFT)
-        actions = row(banner,padx=20,pady=(0,18))
+            amount=tk.Label(card,font=("Segoe UI",18,"bold"),anchor="w")
+            amount.grid(row=0,column=1,sticky="ew",pady=(6,0))
+            caption=tk.Label(card,text=title,fg=theme.SOFT,font=("Segoe UI",10),anchor="w")
+            caption.grid(row=1,column=1,sticky="ew",pady=(0,9))
+            def resize(e,icon=icon,caption=caption):
+                if e.width<round(229*self.scale):
+                    icon.grid_remove()
+                    caption.config(padx=5)
+                else:
+                    icon.grid()
+                    caption.config(padx=0)
+            card.bind("<Configure>",resize)
+            for widget in (card,icon,amount,caption):
+                widget.bind("<Button-1>",lambda e,i=i:select(i))
+            for key in ("<Return>","<space>"):
+                card.bind(key,lambda e,i=i:select(i))
+            self.exchange_cards.append((card,icon,amount,caption))
+        actions = row(banner,padx=16,pady=(0,14))
         if not n.enabled:
             button(actions,t("Подключить poe.ninja","Connect poe.ninja"),self.connect,True)
         else:
@@ -216,23 +359,34 @@ class Dashboard:
         button(actions,t("Обмен","Exchange"),self.exchange_panel)
         button(actions,t("Торговля  ↗","Trade  ↗"),self._open_trade)
         strip = row(m,pady=16)
-        st = self.loot.stats()
         self.stat_values=[]
-        for i,(name,val) in enumerate([(t("Сессия","Session"),_fmt_duration(st["session_seconds"])),(t("Карта","Map"),f"#{self.loot.current_map}"),(t("Добыча","Loot"),f"{self.loot.total_divine:.3g} div"),(t("Доход в час","Hourly rate"),"—" if st["div_per_hour"] is None else f'{st["div_per_hour"]:.2f} div')]):
+        for i,name in enumerate((t("Сессия","Session"),t("Карта","Map"))):
             card = tk.Frame(strip,bg=theme.PANEL,highlightthickness=1,highlightbackground=theme.FIELD)
-            card.grid(row=0,column=i,sticky="ew",padx=(0,9 if i<3 else 0))
+            card.grid(row=0,column=i,sticky="ew",padx=(0,9 if i==0 else 0))
             strip.columnconfigure(i,weight=1,uniform="stats")
+            card.icon=symbol(card,(0xE823,0xE81E)[i],38,theme.MINT if not i else theme.ACCENT)
+            tk.Label(card,image=card.icon,bg=theme.PANEL,padx=4,pady=4).pack(side="left",padx=(16,2))
             label(card,name,10,theme.SOFT,padx=14,pady=(11,2))
-            value=label(card,self.local(val),16,theme.MINT if i>=2 else theme.INK,True,padx=14,pady=(0,12))
-            self.stat_values.append(value)
-            if not i:
-                self.timer=value
+            self.stat_values.append(label(card,"",16,theme.INK,True,padx=14,pady=(0,12)))
         self.refresh_home()
-        label(m,t("В игре","In game"),14,theme.INK,True,pady=(5,8))
-        for key,info in [("price_check",t("Один Ctrl+C и чтение предмета из буфера","One Ctrl+C and clipboard read")),("scan",t("Один снимок монитора игры для оценки тайника и наград","One game monitor capture for stash and rewards")),("loot_new_map",t("Закрыть текущую карту и начать следующую","Finish the current map and start the next")),("hide",t("Скрыть панель и метки","Hide panel and labels"))]:
-            line=row(m,theme.PANEL,pady=2)
-            label(line,self.local(display_hotkey(self.hotkeys["hotkey_"+key])),10,theme.ACCENT,True,side="left",padx=13,pady=7).config(width=12,bg=theme.FIELD,pady=3,anchor="center")
-            label(line,info,10,theme.INK,side="left")
+        label(m,t("В игре","In game"),14,theme.INK,True,pady=(0,5))
+        shortcuts=row(m)
+        for i,(key,code,info) in enumerate((
+            ("price_check",0xE721,t("Оценить предмет","Check hovered item")),
+            ("scan",0xE722,t("Оценить по снимку","Scan screen")),
+            ("loot_new_map",0xE8AB,t("Следующая карта","Next map")),
+            ("hide",0xE890,t("Скрыть метки и HUD","Hide labels and HUD")))):
+            col=i%2
+            shortcuts.columnconfigure(col,weight=1,uniform="commands")
+            tile=tk.Frame(shortcuts,bg=theme.SIDE,cursor="hand2")
+            tile.grid(row=i//2,column=col,sticky="ew",padx=(0,9 if not col else 0),pady=4)
+            tile.icon=symbol(tile,code,24,theme.ACCENT)
+            tk.Label(tile,image=tile.icon,bg=theme.SIDE).pack(side="left",padx=(14,8),pady=11)
+            cap=label(tile,self.local(display_hotkey(self.hotkeys["hotkey_"+key])),10,theme.ACCENT,True,side="right",padx=12)
+            cap.config(bg=theme.FIELD,pady=3,padx=9)
+            label(tile,info,11,theme.INK,side="left")
+            for part in (tile,*tile.winfo_children()):
+                part.bind("<Button-1>",lambda e:self.settings_panel())
         label(m,t("Автоскан • "+("Дары и рунотворческие" if self.cfg["live_ritual"] else "Рунотворческие")+" комбинации каждые 1,5 с в активной игре","Auto-scan • "+("Favours and " if self.cfg["live_ritual"] else "")+"Runeshape every 1.5 s while the game is active") if self.cfg["live_scan"] else t("Автоскан отключён","Auto-scan disabled"),9,theme.SOFT,pady=10)
 
     def table(self, headers):
@@ -275,11 +429,44 @@ class Dashboard:
         button(bar,t("★ Только избранное","★ Favourites"),self.toggle_filter,self.favorite_only,padx=0)
         self.note=label(self.main,"",9,theme.SOFT,pady=(10,0))
         self.table((t("Предмет","Item"),t("Категория","Category"),t("Цена","Price")))
+        self.market_chart=tk.Canvas(self.main,bg=theme.PANEL,highlightthickness=0,height=60)
+        self.market_chart.pack(fill="x",side="bottom",pady=(6,0))
+        self.tree.bind("<<TreeviewSelect>>",self.market_trend)
         self.tree.bind("<Double-1>",self.star)
         self.tree.bind("<Return>",self.star)
         self.populate()
 
+    def market_trend(self,event=None):
+        if self.page!=1 or not self.market_chart.winfo_exists():
+            return
+        c=self.market_chart
+        c.delete("all")
+        selection=self.tree.selection()
+        text=self.tr("Выберите предмет, чтобы посмотреть динамику цены","Select an item for its price trend")
+        if selection and self.market_snapshot and int(selection[0])<len(self.results):
+            name=self.results[int(selection[0])][0]
+            text=self.item_title(name)[:35]
+            points=self.market_snapshot.trends.get(name.lower(),[])
+            samples=[(i,p) for i,p in enumerate(points) if p is not None]
+            if len(samples)>1:
+                values=[p for _,p in samples]
+                color=theme.MINT if values[-1]>=0 else "#ff96b0"
+                text+=self.tr("   ·   7 дней","   ·   7 days")+f"   {values[-1]:+.1f}%"
+                width=min(310,c.winfo_width()*.37)
+                prev=None
+                for i,p in samples:
+                    x=c.winfo_width()-width-18+width*i/(len(points)-1)
+                    y=30 if max(values)==min(values) else 48-36*(p-min(values))/(max(values)-min(values))
+                    if prev and i==prev[0]+1:
+                        c.create_line(*prev[1:],x,y,fill=color,width=2)
+                    c.create_oval(x-3,y-3,x+3,y+3,fill=color,outline="")
+                    prev=i,x,y
+            else:
+                text+=self.tr("   ·   Нет истории цен","   ·   No price history")
+        c.create_text(14,30,anchor="w",fill=theme.INK,text=text,font=("Segoe UI",10,"bold"))
+
     def toggle_filter(self):
+        self.cached.pop(1,None)
         self.favorite_only=not self.favorite_only
         self.render()
 
@@ -287,22 +474,14 @@ class Dashboard:
         return storage.HOME / ("stars-"+storage.key(self.cfg["profile"])+".json")
 
     def star(self,event):
+        if self.page!=1:
+            return
         if self.tree.selection() and (event.keysym=="Return" or self.tree.identify_row(event.y)):
             name=self.results[int(self.tree.selection()[0])][0]
             stars=set(storage.read(self.favorites(),[]))
             stars.symmetric_difference_update({name})
             storage.write(self.favorites(),sorted(stars))
             self.populate()
-
-    def history(self):
-        t=self.tr
-        bar=row(self.main)
-        button(bar,t("Новая карта","New map"),self.loot_new_map,True)
-        button(bar,t("Показать сводку","Summary"),self.loot_panel)
-        button(bar,t("Сбросить","Reset"),self.loot_reset)
-        self.note=label(self.main,"",10,theme.ACCENT,pady=(12,0))
-        self.table((t("Предмет","Item"),t("Карта • Время","Map • Time"),t("Стоимость","Value")))
-        self.populate()
 
     def themes(self):
         t,cfg=self.tr,self.cfg
@@ -451,32 +630,36 @@ class Dashboard:
         if self.page==5:
             self.populate_mods()
             return
+        if self.page!=1:
+            return
         n,t=self.ninja,self.tr
-        rates=n._cache.rates if n._cache else {}
+        self.market_snapshot=n._cache
+        rates=self.market_snapshot.rates if self.market_snapshot else {}
         stars=set(storage.read(self.favorites(),[]))
-        if self.page==1:
-            q=lexicon.fold(self.query.get())
-            cat=self.category.get()
-            rows=[(name,c,v) for c,items in (n._cache.categories if n._cache else {}).items()
-                  if cat in ("∗",c) for name,v in items if lexicon.matches(q,name) and (not self.favorite_only or name in stars)]
-            self.note.config(text=f"{len(rows)}   /   "+t("Поиск по названию • Двойной щелчок — в избранное","Search by name • Double click to toggle favourite")+"    /    "+self.local(n.age_text()))
-        else:
-            rows=[(e["name"],f"#{e.get('map',1)}   "+time.strftime("%d.%m %H:%M",time.localtime(e["time"])),e["divine"]) for e in self.loot.entries]
-            self.note.config(text=self.profile_title(self.cfg["profile"])+self.local(f"    /    {len(rows)}    •    {self.loot.total_divine:.4g} div"))
-        if self.page==2 and self.sort_column==1:
-            self.results=[row for _,row in sorted(zip(self.loot.entries,rows),key=lambda pair:pair[0]["time"],reverse=self.desc)]
-        else:
-            self.results=sorted(rows,key=lambda a:lexicon.fold(self.item_title(a[0])) if self.sort_column==0 else self.local(a[1]) if self.sort_column==1 else a[2],reverse=self.desc)
+        self.market_query=self.query.get()
+        q=lexicon.fold(self.market_query)
+        cat=self.category.get()
+        rows=[(name,c,v) for c,items in (self.market_snapshot.categories if self.market_snapshot else {}).items()
+              if cat in ("∗",c) for name,v in items if (not q or lexicon.matches(q,name)) and (not self.favorite_only or name in stars)]
+        self.note.config(text=f"{len(rows)}   /   "+t("Поиск по названию • Двойной щелчок — в избранное","Search by name • Double click to toggle favourite")+"    /    "+self.local(n.age_text()))
+        self.results=sorted(rows,key=lambda a:lexicon.fold(self.item_title(a[0])) if self.sort_column==0 else self.local(a[1]) if self.sort_column==1 else a[2],reverse=self.desc)
+        self.market_state=self.tree,self.note,self.results,self.desc,self.sort_column
         scroll=self.tree.yview()[0] if self.tree.get_children() else 0
         self.tree.delete(*self.tree.get_children())
+        # Avoid running the full sentence translator for every cell.
+        units=self.units()
+        categories={c:self.local(c) for c in {r[1] for r in rows}}
         for i,(name,c,val) in enumerate(self.results):
-            fav = self.page==1 and name in stars
-            self.tree.insert("","end",iid=str(i),values=(("★  " if fav else "")+self.item_title(name),self.local(c),self.local(format_price(val,rates))),tags=("odd" if i%2 else "", "gold" if fav else ""))
-
-        if self.page==1:
-            if scroll and not q:
-                self.tree.yview_moveto(scroll)
-            self.art_cache.populate(self.tree,self.results,self.ninja)
+            fav=name in stars
+            number,sep,unit=format_price(val,rates).partition(" ")
+            price=number+sep+units.get(unit,unit)
+            self.tree.insert("","end",iid=str(i),
+                             values=(("★  " if fav else "")+self.item_title(name),categories[c],price),
+                             tags=("odd" if i%2 else "", "gold" if fav else ""))
+        if scroll and not q:
+            self.tree.yview_moveto(scroll)
+        self.market_trend()
+        self.art_cache.populate(self.tree,self.results,self.ninja)
 
     def settings(self):
         t,c,m=self.tr,self.cfg,self.main
@@ -509,16 +692,18 @@ class Dashboard:
             label(short,title,10,theme.SOFT,side="left",padx=(12,6))
             variables[k]=tk.StringVar(value=c[k])
             field(short,variables[k],6)
-        options=row(m,theme.PANEL,pady=12)
+        options=row(m,theme.PANEL,pady=8)
         for i,(k,title) in enumerate([
             ("live_scan",t("Автоскан раз в 1,5 с","Auto-scan every 1.5 s")),("live_ritual",t("Автоскан: Ритуал","Auto-scan: Ritual")),
             ("compact",t("Компактная панель","Compact panel")),("locked",t("Закрепить панель","Lock panel")),
             ("through",t("Пропускать клики","Click through")),("hide_on_click",t("Скрывать метки по клику","Hide labels on click")),
             ("show_scan_panel",t("Сводка сканирования","Scan summary")),("stash_labels",t("Подписи цен","Price labels")),
-            ("stash_labels_unrecognized",t("Отмечать неизвестные","Mark unknown items")),("network",t("Цены и значки с poe.ninja","poe.ninja prices and icons"))]):
+            ("currency_icons",t("Иконки сфер вместо текста в игре","Orb icons instead of text in game")),
+            ("stash_labels_unrecognized",t("Отмечать неизвестные","Mark unknown items")),("network",t("Сеть и цены poe.ninja","Network and poe.ninja prices")),
+            ("guest_trade",t("Ctrl+E · Автопоиск на рынке","Ctrl+E · Auto-search trade"))]):
             v=variables[k]=tk.BooleanVar(value=c[k])
             tk.Checkbutton(options,text=title,variable=v,bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,activebackground=theme.PANEL,
-                           activeforeground=theme.ACCENT,font=("Segoe UI",10)).grid(row=i//2,column=i%2,sticky="w",padx=12,pady=2)
+                           activeforeground=theme.ACCENT,font=("Segoe UI",10)).grid(row=i//2,column=i%2,sticky="w",padx=12,pady=1)
             options.columnconfigure(i%2,weight=1)
         for k,title,lo,hi in [("opacity",t("Видимость, %","Opacity, %"),40,100),("size",t("Размер шрифта","Font size"),8,18),("label_timeout_seconds",t("Автоскрытие, с (0 — выкл.)","Timeout, s (0 off)"),0,120)]:
             line=row(m)
@@ -582,7 +767,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","1.2.1   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","1.5.1   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:
@@ -590,8 +775,8 @@ class Dashboard:
             label(line,title,10,theme.SOFT,side="left").config(width=22)
             label(line,str(text),10,theme.ACCENT,True,side="left")
         label(self.main,t("Как пользоваться","Getting started"),14,theme.INK,True,pady=8)
-        text=t("Откройте PoE 2 в окне без рамки. В настройках укажите язык текста игры. Наведите мышь и нажмите клавишу оценки. Для сканирования откройте награды или тайник. Первый запуск загружает значки. Для чтения текста нужен компонент распознавания Windows на языке игры. Оценки попадают в добычу, сканирование — нет. Список клавиш доступен слева. F9 может конфликтовать с Exiled Exchange 2.",
-               "Choose the game text language in Settings and use borderless mode. Hover and press the price key, or scan a stash or reward window. First scan downloads icons. Install Windows OCR for the selected language. Only priced items enter loot. See Hotkeys on the left. F9 may conflict with Exiled Exchange 2.")
+        text=t("Откройте PoE 2 в окне без рамки. В настройках укажите язык текста игры. Наведите мышь и нажмите клавишу оценки. Для сканирования откройте награды или тайник. Первый запуск загружает значки. Для чтения текста нужен компонент распознавания Windows на языке игры. Список клавиш доступен слева. F9 может конфликтовать с Exiled Exchange 2.",
+               "Choose the game text language in Settings and use borderless mode. Hover and press the price key, or scan a stash or reward window. First scan downloads icons. Install Windows OCR for the selected language. See Hotkeys on the left. F9 may conflict with Exiled Exchange 2.")
         label(self.main,text,10,theme.SOFT,pady=6).config(wraplength=max(400,self.win.winfo_width()-320))
         label(self.main,t("Независимый проект. Grinding Gear Games не участвует в разработке и не одобряла продукт.","This product isn't affiliated with or endorsed by Grinding Gear Games in any way."),9,theme.SOFT,pady=8)
         bar=row(self.main)
@@ -627,8 +812,6 @@ class Dashboard:
         except ValueError as exc:
             messagebox.showerror(self.tr("Торговля","Trade"),self.local(str(exc)),parent=self.win)
             return
-        if messagebox.askyesno(self.item_title(name),self.tr("Минимальные цены","Lowest prices")+self.local(" (div)\n")+
-                               "   •   ".join(f"{v:.4g}" for v in low)+"\n\n"+
-                               self.tr("Добавить медиану в добычу?","Add median to loot?")+self.local(f"  {median:.4g} div"),parent=self.win):
-            self.loot.add(name,median,"manual")
-            self.render(2)
+        messagebox.showinfo(self.item_title(name),self.tr("Минимальные цены","Lowest prices")+self.local(" (div)\n")+
+                            "   •   ".join(f"{v:.4g}" for v in low)+"\n\n"+
+                            self.tr("Медиана","Median")+self.local(f"  {median:.4g} div"),parent=self.win)

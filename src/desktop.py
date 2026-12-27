@@ -35,6 +35,12 @@ def game_window():
     return hwnd
 
 
+def game_pid(hwnd):
+    pid=w.DWORD()
+    u.GetWindowThreadProcessId(w.HWND(hwnd),c.byref(pid))
+    return pid.value
+
+
 def program_path(hwnd):
     """Full path of the program that owns a window."""
     k=c.WinDLL("kernel32",use_last_error=True)

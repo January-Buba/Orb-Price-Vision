@@ -844,6 +844,11 @@ def _cell_crops(cell_rgb) -> list:
     return crops
 
 
+def trusted_currency(name,score):
+    # Round skill gems share the Mirror silhouette even at moderate confidence.
+    return name != "Mirror of Kalandra" or score >= .90
+
+
 def match_cell(cell_rgb, names: list[str], matrix, coarse=None,
                threshold: float = MATCH_THRESHOLD,
                allowed=None) -> tuple[str, float] | None:
@@ -879,7 +884,8 @@ def match_cell(cell_rgb, names: list[str], matrix, coarse=None,
                           np.where(scores >= top - 0.005)[0]]
     if not best_names:
         return None
-    return _resolve_tier(best_names, cell_rgb), best_score
+    name=_resolve_tier(best_names, cell_rgb)
+    return (name,best_score) if trusted_currency(name,best_score) else None
 
 
 def match_cells(cells, names: list[str], matrix, coarse=None,
@@ -917,8 +923,9 @@ def match_cells(cells, names: list[str], matrix, coarse=None,
             best_score[i] = top
             best_names[i] = [names[idx[k]] for k in
                              np.where(scores >= top - 0.005)[0]]
-    return [(_resolve_tier(best_names[i], cells[i]), best_score[i])
+    hits=[(_resolve_tier(best_names[i], cells[i]), best_score[i])
             if best_names[i] else None for i in range(len(cells))]
+    return [h if h and trusted_currency(*h) else None for h in hits]
 
 
 _UNIQUE_VEC_CACHE: dict[str, "object"] = {}
@@ -3072,6 +3079,12 @@ def _navy_integral(img):
     if hit is not None and hit[0] is img:
         return hit[1]
     np = _require_numpy()
+    import native_scan
+    ii=native_scan.background(np.asarray(img),True,navy=True)
+    if ii is not None:
+        result=ii,(img.height,img.width)
+        _NAVY_II_CACHE["entry"]=(img,result)
+        return result
     mask = _navy_mask(img)
     ii = np.zeros((mask.shape[0] + 1, mask.shape[1] + 1), dtype=np.int32)
     ii[1:, 1:] = np.cumsum(np.cumsum(mask, axis=0), axis=1)
@@ -3139,12 +3152,15 @@ def detect_slots(img, region=(0.0, 0.105, 0.262, 0.86),
         a = np.asarray(img.crop((x0, y0, x1, y1)))
         # Occupied slot background: navy, or dark red (reward
         # items like Empire's Grasp gloves sit on red).
-        mask = _slot_bg_mask_array(a)
+        import native_scan
+        mask = native_scan.background(a)
+        if mask is None:
+            mask = _slot_bg_mask_array(a)
         # Close holes punched by icon art (kernel ~15px at 1440p).
         k = max(5, int(round(15 * scale)) | 1)
-        closed = _binary_closing(mask, k)
-        # Label on a 3x-downsampled mask, scale boxes back up.
-        components = _label_components(closed[::3, ::3])
+        components=native_scan.components(mask,k)
+        if components is None:
+            components=_label_components(_binary_closing(mask,k)[::3,::3])
         _DETECT_CACHE["entry"] = (img, cache_key, components)
     ds = 3
     slots = []
@@ -3194,6 +3210,10 @@ def detect_slots(img, region=(0.0, 0.105, 0.262, 0.86),
 def _navy_mask(img):
     np = _require_numpy()
     a = np.asarray(img)
+    import native_scan
+    fast=native_scan.background(a,navy=True)
+    if fast is not None:
+        return fast
     r, g, b = a[:, :, 0], a[:, :, 1], a[:, :, 2]
     # uint8-safe differences: the b>r guard makes the wrapped
     # subtraction harmless (False & anything = False).
@@ -3245,15 +3265,18 @@ def _slot_bg_integral(img):
         if hit is not None and hit[0] is img:
             return hit[1]
         np = _require_numpy()
-        mask = _slot_bg_mask_array(np.asarray(img))
-        ii = np.zeros((mask.shape[0] + 1, mask.shape[1] + 1),
-                      dtype=np.int32)
-        ii[1:, 1:] = np.cumsum(np.cumsum(
-            mask, axis=0, dtype=np.int32), axis=1, dtype=np.int32)
+        import native_scan
+        pixels=np.asarray(img)
+        shape=pixels.shape[:2]
+        ii=native_scan.background(pixels,True)
+        if ii is None:
+            mask = _slot_bg_mask_array(pixels)
+            ii = np.zeros((shape[0]+1,shape[1]+1),dtype=np.int32)
+            ii[1:,1:] = np.cumsum(np.cumsum(mask,axis=0,dtype=np.int32),axis=1,dtype=np.int32)
         if len(_SLOT_BG_II_CACHE) > 2:
             _SLOT_BG_II_CACHE.clear()
-        _SLOT_BG_II_CACHE[id(img)] = (img, (ii, mask.shape))
-        return ii, mask.shape
+        _SLOT_BG_II_CACHE[id(img)] = (img, (ii, shape))
+        return ii, shape
 
 
 def _slot_bg_fraction(img, rect) -> float:
@@ -4305,6 +4328,7 @@ def _scan_cells(cell_imgs, names, matrix, price_lookup,
             print(f"[stash] ghost slot rejected: {hit[0]} "
                   f"at {occupied[i][1]}")
             hits[i] = None
+    hits=[h if h and trusted_currency(*h[:2]) else None for h in hits]
     matched_idx = [i for i, h in enumerate(hits)
                    if h is not None and i not in consumed]
     matched = [(occupied[i][0], hits[i], occupied[i][1])

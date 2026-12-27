@@ -125,20 +125,23 @@ class Vision(Dashboard,Overlay):
         cfg=preferences.clean(data)
         if cfg["network"] and not self.cfg["network"]:
             if not messagebox.askyesno("poe.ninja",self.tr(
-                "Запрашивать цены по названию лиги и загружать значки с CDN при сканировании? Снимки, содержимое буфера и профиль остаются на ПК.",
-                "Request prices by league and fetch CDN icons when scanning? Screens, clipboard and profile stay local."),parent=self.win):
+                "Подключить цены и значки poe.ninja? При включённом автопоиске Ctrl+E отправляет на рынок PoE 2 лигу и фильтры вещи. Снимки и полный текст из буфера остаются на ПК.",
+                "Enable poe.ninja prices and icons? With auto-search enabled, Ctrl+E sends league and item filters to PoE 2 trade. Screens and full clipboard text stay local."),parent=self.win):
                 return False
         if hasattr(self,'live'):
             self.live.pause()
         self.hide()
         preferences.save(self.cfg)
         preferences.save(cfg)
+        if (cfg["profile"],cfg["league"])!=(self.cfg["profile"],self.cfg["league"]):
+            self.appraisal=None
+            self.last_appraised=None
         if (cfg["network"],cfg["league"])!=(self.cfg["network"],self.cfg["league"]):
             self.ninja.stop.set()
             self.ninja=NinjaClient(cfg["league"],cfg["ninja_ttl_seconds"])
             self.ninja.enabled=cfg["network"]
             self.ninja.start_background_refresh()
-            self.last_trade_url="https://www.pathofexile.com/trade2/search/poe2/"+urllib.parse.quote(cfg["league"],safe="")
+            self.last_trade_url="https://pathofexile2.com/trade/search/poe2/"+urllib.parse.quote(cfg["league"],safe="")
             self._templates=self._name_index=None
             self.rates={}
             self.cfg=cfg
@@ -149,6 +152,7 @@ class Vision(Dashboard,Overlay):
         self.loot=LootTracker(storage.HOME/("loot-"+storage.key(cfg["profile"]+"|"+cfg["league"])+".json"))
         self.apply_hotkeys(sanitize_hotkeys(cfg)[0],save=False)
         self.root.attributes("-alpha",cfg["opacity"])
+        self.shell_key=None
         self.render(0)
         return True
 
@@ -304,6 +308,9 @@ class Vision(Dashboard,Overlay):
         messagebox.showinfo("Orb Price Vision",text,parent=self.win)
 
     def loot_new_map(self):
+        if self._busy:
+            return
+        self.session.advance()
         super().loot_new_map()
         if hasattr(self,'watch'):
             self.watch.forget()
@@ -384,7 +391,7 @@ class Vision(Dashboard,Overlay):
         import numpy
         result={"numpy":numpy.__version__,"ocr":[lang.language_tag for lang in OcrEngine.available_recognizer_languages],
                 "hotkeys":len(self._hotkey_handles)}
-        for i in range(7):
+        for i in self.pages:
             self.render(i)
             self.win.update()
             if "--screens" in sys.argv:
@@ -412,7 +419,38 @@ class Vision(Dashboard,Overlay):
         if "--screens" in sys.argv:
             ImageGrab.grab(window=desktop.u.GetParent(self._settings_win.winfo_id())).save(storage.HOME/"keys.png")
         self._close_settings()
-        self.labels.draw([(170,120,self.local("1 div"),"#ffc880")])
+        from trade_search import offer
+        sample="Item Class: Rings\nRarity: Rare\nAmber\nGold Ring\n--------\nItem Level: 80\n--------\n+100 to maximum Life"
+        self.open_appraisal(offer(sample)[0])
+        panel=self.appraisal
+        panel.add(offer(sample.replace("+100","+91"))[0],"2 div")
+        panel.preset(.9)
+        panel.save()
+        self.win.update()
+        result["appraisal"]=panel.tree.item("0","values")[0]=="✓" and "explicit.stat_3299347043" in panel.selected
+        import native_scan
+        from trade_search import from_page
+        result["rust_scan"]=native_scan.components(numpy.ones((9,9),dtype=bool),5)==[(0,0,3,3,9)]
+        from guest_trade import parse_rows
+        from trade_hud import TradeHUD,price_groups
+        quotes=parse_rows([{"listing":{"price":{"amount":2,"currency":"divine"}},
+                            "item":{"baseType":"Gold Ring","name":"Ice","explicitMods":["+95 to maximum Life"]}}])
+        view=TradeHUD(self,panel.item)
+        view.auto=False
+        view.open()
+        self.root.update()
+        view.finish((quotes,False))
+        result["guest_trade"]=(len(from_page(panel.item,[quotes[0].row()],True))==1 and
+                                len(view.results.winfo_children())==2 and not self.trade_btn.winfo_ismapped())
+        self.hide()
+        from orb_prices import game_text
+        previous=self.cfg["currency_icons"]
+        self.cfg["currency_icons"]=True
+        self.labels.draw([(170,120,game_text(self,"★ 1 div"),theme.ACCENT)],
+                         totals=[(220,190,game_text(self,"Inventory: 2 chaos · 30 ex"))])
+        c=self.labels.canvas
+        result["orb_icons"]=sum(c.type(i)=="image" for i in c.find_all())
+        self.cfg["currency_icons"]=previous
         self.root.update()
         result["labels"]=len(self.labels.pill_rects)
         self.labels.hide()
@@ -422,7 +460,7 @@ class Vision(Dashboard,Overlay):
 
     def finish_smoke(self,result):
         result["overlay"]=self.root.winfo_viewable()
-        result["views"]=5
+        result["views"]=len(self.pages)
         self.cfg["lang"]="en"
         self.render(3)
         self.panel_style()

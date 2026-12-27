@@ -124,6 +124,16 @@ class NinjaPrices:
     by_name: dict = field(default_factory=dict)    # lower name -> (divine value, category)
     categories: dict = field(default_factory=dict) # category -> [(name, divine value)]
     fetched_at: float = 0.0
+    trends: dict = field(default_factory=dict)
+
+    def trend(self,name,line):
+        import math
+        spark=line.get("sparkLine") or line.get("sparkline")
+        if not isinstance(spark,dict) or not isinstance(spark.get("data"),list):
+            return
+        points=[float(v) if type(v) in (float,int) and math.isfinite(v) else None for v in spark["data"][-7:]]
+        if sum(v is not None for v in points)>1:
+            self.trends[name.lower()]=points
 
     def lookup(self, name: str) -> float | None:
         hit = self.by_name.get(name.strip().lower())
@@ -305,6 +315,13 @@ class NinjaClient:
                     continue
         return out
 
+    def startup_prices(self):
+        """Check even a fresh disk snapshot once, without blocking cached scans."""
+        if self.enabled and not self.stop.is_set() and self._cache:
+            self._refresh_in_background()
+            return self._cache
+        return self.prices()
+
     def prices(self, force: bool = False) -> NinjaPrices:
         if not force and self._cache:
             if time.time() < self._backoff_until:
@@ -410,6 +427,8 @@ class NinjaClient:
                 value = line.get("primaryValue")
                 if name and value is not None:
                     rows.append((name, float(value)))
+                    if name.lower() not in out.by_name:
+                        out.trend(name,line)
                     out.by_name.setdefault(name.lower(), (float(value), cat))
             if rows:
                 out.categories[cat] = sorted(rows, key=lambda r: -r[1])
@@ -426,6 +445,8 @@ class NinjaClient:
                     prev = out.by_name.get(name.lower())
                     if prev is None or float(value) < prev[0]:
                         out.by_name[name.lower()] = (float(value), cat)
+                        out.trends.pop(name.lower(),None)
+                        out.trend(name,line)
             if rows:
                 out.categories[cat] = sorted(rows, key=lambda r: -r[1])
         if not out.by_name:
@@ -441,6 +462,8 @@ class NinjaClient:
                     out.fetched_at = min(out.fetched_at, self._cache.fetched_at)
                     for name, value in rows:
                         out.by_name.setdefault(name.lower(), (value, cat))
+                        if name.lower() in self._cache.trends:
+                            out.trends.setdefault(name.lower(),self._cache.trends[name.lower()])
             out.rates = out.rates or self._cache.rates
         self._cache = out
         try:

@@ -49,25 +49,152 @@ app.hide()
 app.configure_app({**app.cfg,"lang":"ru","through":False})
 from price_sources import NinjaPrices
 app.ninja._cache=NinjaPrices("Standard",categories={"Currency":[("Chaos Orb",0.05),("Divine Orb",1)]},rates={"chaos":20,"exalted":300})
+app.render(0)
+app.win.update()
+app.exchange_cards[1][2].event_generate("<Button-1>")
+app.win.update()
+assert [c[2]["text"] for c in app.exchange_cards]==["0,05","1","15"]
+app.exchange_cards[0][0].event_generate("<Button-1>")
+assert [c[2]["text"] for c in app.exchange_cards]==["1","20","300"]
 app.render(1)
 for query in ("хаос","chaos"):
     app.query.set(query)
     app.root.after(150,app.root.quit)
     app.root.mainloop()
-    assert app.tree.item("0","values")==("Сфера хаоса","Валюта","1.0 хаос")
+    assert app.tree.item("0","values")==("Сфера хаоса","Валюта","1.0 "+app.cfg["short_chaos"])
+market=app.tree
+nav=app.nav[0]
+for page in (5,0,1):
+    app.nav[page].invoke()
+    app.win.update()
+assert app.tree is market and app.nav[0] is nav and 2 not in app.nav
+assert len(app.stat_values)==2
 app.loot_panel()
 app.root.update()
 assert "Сессия" in app.body["text"] and "Цены" in app.body["text"]
 app.hide()
+import trade_search
+own="Класс предмета: Кольца\nРедкость: Редкий\nЛёд\nЗолотое кольцо\n--------\nУровень предмета: 75\n--------\n+100 к максимуму здоровья"
+listing="Item Class: Rings\nRarity: Rare\nFrost\nGold Ring\n--------\nItem Level: 80\n--------\n+95 to maximum Life\n--------\nNote: ~price 2 divine"
+with patch.object(app.root,"clipboard_get",return_value=own):
+    app.read_item()
+    app.win.update()
+assert app.page==7
+a=app.appraisal
+with patch.object(app.root,"clipboard_get",return_value=listing):
+    a.paste(False)
+a.save()
+a.save()
+assert len(a.offers)==1 and "0 / 1" in a.summary["text"],a.summary["text"]
+a.preset(.9)
+assert "1 / 1" in a.summary["text"] and "Медиана" in a.summary["text"]
+assert "95 (-5)" in a.deltas["explicit.stat_3299347043"]["text"]
+with patch("appraisal.webbrowser.open") as opened:
+    a.search_button.invoke()
+    assert opened.call_args.args[0].startswith(trade_search.SITE)
+from guest_trade import Quote
+sample_quote=Quote("10 chaos",1,"Second","Gold Ring",80,("+98 to maximum Life",),(),())
+with patch("guest_trade.market.find",return_value=((sample_quote,),False)):
+    a.market_button.invoke()
+    app.root.after(400,app.root.quit)
+    app.root.mainloop()
+assert len(a.offers)==2 and "2 / 2" in a.summary["text"],a.summary["text"]
+assert a.tree.get_children()[0]=="1"
+a.preset(1)
+assert "0 / 2" in a.summary["text"]
+print("appraisal OK")
+gem="Класс предмета: Камни умений\nРедкость: Камень\nПриручение зверя\n--------\nУровень: 18\nКачество: +20%"
+with patch.object(app.root,"clipboard_get",return_value=gem):
+    app.read_item()
+    app.win.update()
+assert app.page==7 and app.appraisal.item.name=="Tame Beast"
+assert app.appraisal.item.gem_level==18
+print("gem OK")
+original=dict(app.cfg)
+app.cfg.update(guest_trade=True,network=True)
+app.game_active=lambda:True
+app.win.withdraw()
+with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.market.find",return_value=((sample_quote,),False)) as lookup,patch("webbrowser.open") as browser:
+    app.read_item(-1)
+    app.root.after(350,app.root.quit)
+    app.root.mainloop()
+    view=app._trade_view
+    assert lookup.call_count==1 and lookup.call_args.args[2]=={"explicit.stat_3299347043":90}
+    assert not browser.called and not app.win.winfo_ismapped() and not app.trade_btn.winfo_ismapped()
+    assert len(view.results.winfo_children())==2
+    band=view.results.winfo_children()[0]
+    assert isinstance(band,tk.Canvas)
+    assert any(band.itemcget(i,"text") in ("Цена лотов","Listing price") for i in band.find_all() if band.type(i)=="text")
+    def click(text):
+        for frame in view.parent.winfo_children():
+            for child in frame.winfo_children():
+                if isinstance(child,tk.Button) and child["text"]==text:
+                    child.invoke()
+                    app.root.update()
+                    return
+        raise AssertionError(text)
+    view.filters()
+    click("≤ —")
+    for key in ("1","2","0","Готово"):
+        click(key)
+    assert view.overrides["explicit.stat_3299347043"]==(90,120)
+    click("Модель")
+    click("100")
+    for key in ("1","5","0","Готово"):
+        click(key)
+    assert view.simulated["explicit.stat_3299347043"]==150
+    view.settings()
+    click("В сети")
+    assert view.options["status"]=="online"
+    view.reset()
+    assert not view.simulated and not view.overrides and not view.options
+    view.detail(sample_quote)
+    click("‹ Лоты")
+    view.percent.set(80)
+    view.start()
+    app.hide()
+    app.root.after(250,app.root.quit)
+    app.root.mainloop()
+    assert not app.root.winfo_ismapped() and app._trade_view is None
+    assert lookup.call_args.args[2]=={"explicit.stat_3299347043":80}
+    app.cfg["network"]=False
+    app.read_item(-1)
+    app.root.update()
+    assert lookup.call_count==2
+    app.hide()
+    from item_parser import parse_item
+    from trade_hud import TradeHUD
+    from guest_trade import Batch
+    unknown=parse_item("Класс предмета: Кольца\nРедкость: Уникальный\nЗолотое кольцо\n--------\nНеопознано")
+    chooser=TradeHUD(app,unknown)
+    chooser.open()
+    app.root.update()
+    assert lookup.call_count==2 and chooser.alive()
+    chooser.variant("Andvarius")
+    app.root.update()
+    assert app._trade_view.item.name=="Andvarius"
+    app._trade_view.finish((Batch([sample_quote]*10,15,25),False))
+    app.root.update()
+    app._trade_view.browse(6)
+    app.root.update()
+    app.hide()
+app.game_active=lambda:False
+app.cfg.update(original)
+app.win.deiconify()
+print("guest HUD OK")
 for factor in (1,1.25,1.5,1.75,2):
     app.root.tk.call("tk","scaling",factor*96/72)
     width=min(1920,int(1080*factor))
     height=min(990,int(710*factor))
     app.win.geometry(f"{width}x{height}")
-    for page in range(5):
+    for page in app.pages:
         app.render(page)
         app.win.update()
         assert app.main.winfo_ismapped()
+        if page==0:
+            cards=[c[0] for c in app.exchange_cards]
+            gaps=[b.winfo_x()-a.winfo_x()-a.winfo_width() for a,b in zip(cards,cards[1:])]
+            assert gaps==[8,8],gaps
         for w in app.main.winfo_children():
             if not w.winfo_ismapped():
                 raise RuntimeError((factor,page,w))

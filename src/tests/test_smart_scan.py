@@ -278,8 +278,8 @@ def test_six_printed_rows_one_star_gold():
         {"chaos": 25.2, "exalted": 334.0}, highlight_best=True)
     assert len(specs) == 6, specs
     starred = [s for s in specs if s[2].startswith("★")]
-    gold = [s for s in specs if s[3] == "#ffd75e"]
-    assert len(starred) == 1 and gold == starred, specs
+    accent = [s for s in specs if s[3] == overlay.theme.ACCENT]
+    assert len(starred) == 1 and accent == starred, specs
     assert [s for s in specs if "2.52" in s[2]][0][3] == "#ffffff"
 
 

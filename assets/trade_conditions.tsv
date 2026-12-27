@@ -1,0 +1,158 @@
+ARMOUR	0	crafted.stat_2481353198	#% increased Block chance
+ARMOUR	0	crafted.stat_2481353198	#% увеличение шанса блока
+ARMOUR	0	desecrated.stat_2481353198	#% increased Block chance
+ARMOUR	0	desecrated.stat_2481353198	#% увеличение шанса блока
+ARMOUR	0	desecrated.stat_3484657501	# to Armour
+ARMOUR	0	desecrated.stat_3484657501	# к броне
+ARMOUR	0	desecrated.stat_4052037485	# to maximum Energy Shield
+ARMOUR	0	desecrated.stat_4052037485	# к максимуму энергетического щита
+ARMOUR	0	desecrated.stat_53045048	# to Evasion Rating
+ARMOUR	0	desecrated.stat_53045048	# к уклонению
+ARMOUR	0	enchant.stat_2481353198	#% increased Block chance
+ARMOUR	0	enchant.stat_2481353198	#% увеличение шанса блока
+ARMOUR	0	explicit.stat_2481353198	#% increased Block chance
+ARMOUR	0	explicit.stat_2481353198	#% увеличение шанса блока
+ARMOUR	0	explicit.stat_3484657501	# to Armour
+ARMOUR	0	explicit.stat_3484657501	# к броне
+ARMOUR	0	explicit.stat_4052037485	# to maximum Energy Shield
+ARMOUR	0	explicit.stat_4052037485	# к максимуму энергетического щита
+ARMOUR	0	explicit.stat_53045048	# to Evasion Rating
+ARMOUR	0	explicit.stat_53045048	# к уклонению
+ARMOUR	0	fractured.stat_2481353198	#% increased Block chance
+ARMOUR	0	fractured.stat_2481353198	#% увеличение шанса блока
+ARMOUR	0	fractured.stat_3484657501	# to Armour
+ARMOUR	0	fractured.stat_3484657501	# к броне
+ARMOUR	0	fractured.stat_4052037485	# to maximum Energy Shield
+ARMOUR	0	fractured.stat_4052037485	# к максимуму энергетического щита
+ARMOUR	0	fractured.stat_53045048	# to Evasion Rating
+ARMOUR	0	fractured.stat_53045048	# к уклонению
+ARMOUR	0	rune.stat_2481353198	#% increased Block chance
+ARMOUR	0	rune.stat_2481353198	#% увеличение шанса блока
+ARMOUR	0	rune.stat_3484657501	# to Armour
+ARMOUR	0	rune.stat_3484657501	# к броне
+ARMOUR	0	rune.stat_4052037485	# to maximum Energy Shield
+ARMOUR	0	rune.stat_4052037485	# к максимуму энергетического щита
+ARMOUR	0	rune.stat_53045048	# to Evasion Rating
+ARMOUR	0	rune.stat_53045048	# к уклонению
+ARMOUR	1	desecrated.stat_2144192055	# to Evasion Rating
+ARMOUR	1	desecrated.stat_2144192055	# к уклонению
+ARMOUR	1	desecrated.stat_3489782002	# to maximum Energy Shield
+ARMOUR	1	desecrated.stat_3489782002	# к максимуму энергетического щита
+ARMOUR	1	desecrated.stat_4147897060	#% increased Block chance
+ARMOUR	1	desecrated.stat_4147897060	#% увеличение шанса блока
+ARMOUR	1	desecrated.stat_809229260	# to Armour
+ARMOUR	1	desecrated.stat_809229260	# к броне
+ARMOUR	1	explicit.stat_2144192055	# to Evasion Rating
+ARMOUR	1	explicit.stat_2144192055	# к уклонению
+ARMOUR	1	explicit.stat_3489782002	# to maximum Energy Shield
+ARMOUR	1	explicit.stat_3489782002	# к максимуму энергетического щита
+ARMOUR	1	explicit.stat_4147897060	#% increased Block chance
+ARMOUR	1	explicit.stat_4147897060	#% увеличение шанса блока
+ARMOUR	1	explicit.stat_809229260	# to Armour
+ARMOUR	1	explicit.stat_809229260	# к броне
+ARMOUR	1	fractured.stat_2144192055	# to Evasion Rating
+ARMOUR	1	fractured.stat_2144192055	# к уклонению
+ARMOUR	1	fractured.stat_3489782002	# to maximum Energy Shield
+ARMOUR	1	fractured.stat_3489782002	# к максимуму энергетического щита
+ARMOUR	1	fractured.stat_4147897060	#% increased Block chance
+ARMOUR	1	fractured.stat_4147897060	#% увеличение шанса блока
+ARMOUR	1	fractured.stat_809229260	# to Armour
+ARMOUR	1	fractured.stat_809229260	# к броне
+ARMOUR	1	implicit.stat_3489782002	# to maximum Energy Shield
+ARMOUR	1	implicit.stat_3489782002	# к максимуму энергетического щита
+ARMOUR	1	implicit.stat_809229260	# to Armour
+ARMOUR	1	implicit.stat_809229260	# к броне
+ARMOUR	1	rune.stat_3489782002	# to maximum Energy Shield
+ARMOUR	1	rune.stat_3489782002	# к максимуму энергетического щита
+WEAPON	0	crafted.stat_210067635	#% increased Attack Speed
+WEAPON	0	crafted.stat_210067635	#% повышение скорости атаки
+WEAPON	0	crafted.stat_2375316951	#% increased Critical Hit Chance
+WEAPON	0	crafted.stat_2375316951	#% повышение шанса критического удара
+WEAPON	0	crafted.stat_2897413282	# to all Attributes
+WEAPON	0	crafted.stat_2897413282	# ко всем характеристикам
+WEAPON	0	crafted.stat_691932474	# to Accuracy Rating
+WEAPON	0	crafted.stat_691932474	# к меткости
+WEAPON	0	desecrated.stat_210067635	#% increased Attack Speed
+WEAPON	0	desecrated.stat_210067635	#% повышение скорости атаки
+WEAPON	0	desecrated.stat_2375316951	#% increased Critical Hit Chance
+WEAPON	0	desecrated.stat_2375316951	#% повышение шанса критического удара
+WEAPON	0	desecrated.stat_691932474	# to Accuracy Rating
+WEAPON	0	desecrated.stat_691932474	# к меткости
+WEAPON	0	enchant.stat_210067635	#% increased Attack Speed
+WEAPON	0	enchant.stat_210067635	#% повышение скорости атаки
+WEAPON	0	explicit.stat_210067635	#% increased Attack Speed
+WEAPON	0	explicit.stat_210067635	#% повышение скорости атаки
+WEAPON	0	explicit.stat_2375316951	#% increased Critical Hit Chance
+WEAPON	0	explicit.stat_2375316951	#% повышение шанса критического удара
+WEAPON	0	explicit.stat_2897413282	# to all Attributes
+WEAPON	0	explicit.stat_2897413282	# ко всем характеристикам
+WEAPON	0	explicit.stat_2933846633	#% chance to Daze on Hit
+WEAPON	0	explicit.stat_2933846633	#% шанс наложения оцепенения при нанесении удара
+WEAPON	0	explicit.stat_691932474	# to Accuracy Rating
+WEAPON	0	explicit.stat_691932474	# к меткости
+WEAPON	0	fractured.stat_210067635	#% increased Attack Speed
+WEAPON	0	fractured.stat_210067635	#% повышение скорости атаки
+WEAPON	0	fractured.stat_2375316951	#% increased Critical Hit Chance
+WEAPON	0	fractured.stat_2375316951	#% повышение шанса критического удара
+WEAPON	0	fractured.stat_2897413282	# to all Attributes
+WEAPON	0	fractured.stat_2897413282	# ко всем характеристикам
+WEAPON	0	fractured.stat_691932474	# to Accuracy Rating
+WEAPON	0	fractured.stat_691932474	# к меткости
+WEAPON	0	implicit.stat_2933846633	#% chance to Daze on Hit
+WEAPON	0	implicit.stat_2933846633	#% шанс наложения оцепенения при нанесении удара
+WEAPON	0	rune.stat_210067635	#% increased Attack Speed
+WEAPON	0	rune.stat_210067635	#% повышение скорости атаки
+WEAPON	0	rune.stat_2897413282	# to all Attributes
+WEAPON	0	rune.stat_2897413282	# ко всем характеристикам
+WEAPON	0	rune.stat_691932474	# to Accuracy Rating
+WEAPON	0	rune.stat_691932474	# к меткости
+WEAPON	1	crafted.stat_681332047	#% increased Attack Speed
+WEAPON	1	crafted.stat_681332047	#% повышение скорости атаки
+WEAPON	1	crafted.stat_803737631	# to Accuracy Rating
+WEAPON	1	crafted.stat_803737631	# к меткости
+WEAPON	1	desecrated.stat_1379411836	# to all Attributes
+WEAPON	1	desecrated.stat_1379411836	# ко всем характеристикам
+WEAPON	1	desecrated.stat_3146310524	#% chance to Daze on Hit
+WEAPON	1	desecrated.stat_3146310524	#% шанс наложения оцепенения при нанесении удара
+WEAPON	1	desecrated.stat_587431675	#% increased Critical Hit Chance
+WEAPON	1	desecrated.stat_587431675	#% повышение шанса критического удара
+WEAPON	1	desecrated.stat_681332047	#% increased Attack Speed
+WEAPON	1	desecrated.stat_681332047	#% повышение скорости атаки
+WEAPON	1	desecrated.stat_803737631	# to Accuracy Rating
+WEAPON	1	desecrated.stat_803737631	# к меткости
+WEAPON	1	enchant.stat_803737631	# to Accuracy Rating
+WEAPON	1	enchant.stat_803737631	# к меткости
+WEAPON	1	explicit.stat_1379411836	# to all Attributes
+WEAPON	1	explicit.stat_1379411836	# ко всем характеристикам
+WEAPON	1	explicit.stat_3146310524	#% chance to Daze on Hit
+WEAPON	1	explicit.stat_3146310524	#% шанс наложения оцепенения при нанесении удара
+WEAPON	1	explicit.stat_587431675	#% increased Critical Hit Chance
+WEAPON	1	explicit.stat_587431675	#% повышение шанса критического удара
+WEAPON	1	explicit.stat_681332047	#% increased Attack Speed
+WEAPON	1	explicit.stat_681332047	#% повышение скорости атаки
+WEAPON	1	explicit.stat_803737631	# to Accuracy Rating
+WEAPON	1	explicit.stat_803737631	# к меткости
+WEAPON	1	fractured.stat_1379411836	# to all Attributes
+WEAPON	1	fractured.stat_1379411836	# ко всем характеристикам
+WEAPON	1	fractured.stat_3146310524	#% chance to Daze on Hit
+WEAPON	1	fractured.stat_3146310524	#% шанс наложения оцепенения при нанесении удара
+WEAPON	1	fractured.stat_587431675	#% increased Critical Hit Chance
+WEAPON	1	fractured.stat_587431675	#% повышение шанса критического удара
+WEAPON	1	fractured.stat_681332047	#% increased Attack Speed
+WEAPON	1	fractured.stat_681332047	#% повышение скорости атаки
+WEAPON	1	fractured.stat_803737631	# to Accuracy Rating
+WEAPON	1	fractured.stat_803737631	# к меткости
+WEAPON	1	implicit.stat_1379411836	# to all Attributes
+WEAPON	1	implicit.stat_1379411836	# ко всем характеристикам
+WEAPON	1	implicit.stat_681332047	#% increased Attack Speed
+WEAPON	1	implicit.stat_681332047	#% повышение скорости атаки
+WEAPON	1	implicit.stat_803737631	# to Accuracy Rating
+WEAPON	1	implicit.stat_803737631	# к меткости
+WEAPON	1	rune.stat_1379411836	# to all Attributes
+WEAPON	1	rune.stat_1379411836	# ко всем характеристикам
+WEAPON	1	rune.stat_587431675	#% increased Critical Hit Chance
+WEAPON	1	rune.stat_587431675	#% повышение шанса критического удара
+WEAPON	1	rune.stat_681332047	#% increased Attack Speed
+WEAPON	1	rune.stat_681332047	#% повышение скорости атаки
+WEAPON	1	rune.stat_803737631	# to Accuracy Rating
+WEAPON	1	rune.stat_803737631	# к меткости

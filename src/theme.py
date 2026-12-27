@@ -2,9 +2,9 @@
 
 # name: (title ru, title en, background, side, panel, field, accent, text, muted text, good)
 PALETTES={
-    "night":("Ночь","Night","#0c101c","#111625","#171f32","#222c43","#a9b5ff","#edf1ff","#98a7c3","#6be4bd"),
+    "night":("Ночь","Night","#090e18","#0f1624","#141e30","#202e45","#7ddaff","#eff5ff","#a3b6d2","#8be8d5"),
     "graphite":("Графит","Graphite","#101113","#16181b","#1e2125","#2b2f35","#8fc7ff","#f1f3f5","#a3aab3","#7fdcae"),
-    "exile":("Изгнанник","Exile","#110d09","#18130d","#221b13","#33291c","#e6bd6a","#f6ecd9","#b9a88a","#9ed67c"),
+    "exile":("Изгнанник","Exile","#10101b","#181827","#202036","#303049","#b9aeff","#f6f4ff","#b9b6d7","#82e1dd"),
     "crimson":("Багровая","Crimson","#130b0e","#1b1014","#27171c","#3a232a","#ff97a3","#ffeef0","#c09aa1","#7fdcb4"),
     "emerald":("Изумруд","Emerald","#08120f","#0d1a16","#132620","#1e382f","#72e2b4","#e9fbf4","#8fb5a6","#a8e66f"),
     "abyss":("Бездна","Abyss","#0f0a18","#160f22","#201731","#2f2345","#cda2ff","#f4edff","#ab9cc4","#73e0c4"),

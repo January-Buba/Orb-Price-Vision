@@ -73,3 +73,36 @@ def test_list_follows_the_map():
     epoch=watch.epoch
     watch.enter(None)
     assert not watch.outside() and watch.epoch>epoch
+
+
+def test_session_automatic_without_mod_region(tmp_path):
+    path=tmp_path/"logs"/"Client.txt"
+    path.parent.mkdir()
+    login=b"2026/12/23 21:58:43 594663984 4f3e48c6 [INFO Client 18344] Connected to fra.login.pathofexile2.com\r\n"
+    path.write_bytes(line("MapHive",7).replace(b"18344",b"12345"))
+    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),show_current=lambda:None,
+                        cfg={"map_area":[]},session=game_log.Session())
+    watch=map_watch.MapWatch(app)
+    def tick(data):
+        with path.open("ab") as f:
+            f.write(data)
+        watch.log_due=0
+        watch.tick()
+        return app.session.values()[1]
+    with patch.object(game_log.desktop,"program_path",return_value=str(tmp_path/"game.exe")), \
+         patch.object(game_log.desktop,"game_pid",return_value=18344), \
+         patch.object(game_log.desktop,"game_window",return_value=5):
+        assert tick(b"")=="—"
+        assert tick(login+line("HideoutSacrifice",1))=="—"
+        assert tick(line("MapHive",7))=="#1"
+        assert tick(line("HideoutSacrifice",1)+line("MapHive",7))=="#1"
+        assert tick(line("MapHive",8))=="#2"
+        assert tick(line("MapHive",7))=="#1"
+        app.session.started-=3600
+        assert tick(login[:50])=="#1"
+        assert tick(login[50:]+line("HideoutSacrifice",1))=="—"
+        assert app.session.values()[0].startswith("00:00:")
+        assert tick(line("ExpeditionLogBook_Prairie",99))=="#1"
+        app.session.advance()
+        assert tick(line("MapSump",101))=="#2"
+        assert tick(line("MapSump",102))=="#3"

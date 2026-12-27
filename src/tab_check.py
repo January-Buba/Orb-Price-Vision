@@ -4,7 +4,7 @@ from panels import title_boxes
 from stash_layouts import TITLES
 from stash_scan import occupied_slots, stash_region_right
 
-STASH="#ffc84a"
+STASH="#b9aeff"
 INVENTORY="#50dcff"
 LAYOUT="#7CFC5A"
 

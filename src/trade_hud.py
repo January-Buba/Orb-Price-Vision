@@ -1,0 +1,543 @@
+"""In-game price check. All Tk operations run on the overlay thread."""
+import re
+import threading
+import tkinter as tk
+from queue import SimpleQueue
+import theme
+import trade_search as trade
+from guest_trade import market,Unavailable,message
+from orb_prices import game_text,price_text
+from price_sources import format_price
+
+
+def price_bands(quotes,rates):
+    groups={}
+    for q in quotes:
+        groups.setdefault(q.price.split()[1],[]).append((q,q.price))
+    if len(groups)>1 and all(unit=="div" or rates.get("exalted" if unit=="ex" else unit) for unit in groups):
+        band=trade.market_range([(q,q.price) for q in quotes],rates,{})
+        return [(band,lambda value:format_price(value,rates))]
+    result=[]
+    for unit,offers in groups.items():
+        band=trade.market_range(offers,{"chaos":1,"exalted":1},{})
+        result.append((band,lambda value,unit=unit:f"{value:g} {unit}"))
+    return result
+
+
+def price_groups(quotes,rates):
+    return [(show(band.middle),band.used) for band,show in price_bands(quotes,rates)]
+
+
+class TradeHUD:
+    """One view per copied item. Queries and pagination only follow user actions."""
+    def __init__(self,app,item):
+        self.app,self.item=app,item
+        self.league=app.cfg["league"]
+        self.t=app.tr
+        self.ru=app.cfg["lang"]=="ru"
+        self.auto=app.cfg["network"] and app.cfg["guest_trade"]
+        self.size=min(12,app.cfg["size"])
+        self.mods=trade.filters_for(item)
+        self.defaults=trade.suggested(item) if item.rarity!="Unique" else set()
+        self.mods.sort(key=lambda m:(m.key not in self.defaults,not m.key,not m.key.startswith("pseudo.")))
+        self.batch=()
+        self.pending=False
+        self.cached=False
+        self.page=0
+        self.per_page=4 if app.cfg["compact"] else 6
+        self.notice=""
+        self.prices=app.ninja._cache
+        if self.prices and self.prices.league!=self.league:
+            self.prices=None
+        self.simulated={}
+        self.options={}
+        self.overrides={}
+        self.scale=min(1.6,max(.85,app.root.winfo_fpixels("1i")/96))
+        self.width=round(510*self.scale)
+
+    def open(self):
+        title=self.app.item_title(self.item.display_name)
+        self.app.show(title[:53],"",draw=self.draw,icon_name=self.item.name,trade_view=self)
+
+    def alive(self):
+        return self.app._trade_view is self and self.app.cfg["league"]==self.league
+
+    def row(self,bg=None):
+        frame=tk.Frame(self.parent,bg=bg or theme.SIDE)
+        frame.pack(fill="x",pady=2)
+        return frame
+
+    def label(self,parent,text,color=None,bold=False,**layout):
+        w=tk.Label(parent,text=text,anchor="w",bg=parent["bg"],fg=color or theme.INK,
+                   font=("Segoe UI",self.size-1,"bold" if bold else "normal"))
+        w.pack(**layout)
+        return w
+
+    def button(self,parent,text,fn,active=False,side="left",**kw):
+        w=tk.Button(parent,text=text,command=fn,bg=theme.ACCENT if active else theme.FIELD,
+            fg=theme.BG if active else theme.INK,font=("Segoe UI Semibold",self.size-1),
+            cursor="hand2",bd=0,relief="flat",activebackground=theme.GLOW,
+            activeforeground=theme.BG,padx=9,pady=5,takefocus=False)
+        w.pack(side=side,padx=2,**kw)
+        return w
+
+    def clear(self):
+        for w in self.parent.winfo_children():
+            w.destroy()
+        tk.Frame(self.parent,bg=theme.LINE,width=self.width,height=1).pack(fill="x")
+        def reposition():
+            if self.alive() and self.app.root.winfo_ismapped():
+                from desktop import place
+                root=self.app.root
+                place(root,[root.winfo_x(),root.winfo_y()])
+                self.app._update_panel_bounds()
+        self.parent.after_idle(reposition)
+
+    def draw(self,parent):
+        self.parent=parent
+        self.percent=tk.IntVar(parent,90)
+        self.exact=bool(trade.base(self.item))
+        self.selected={m.key for m in self.mods if m.key in self.defaults}
+        if self.item.unidentified:
+            self.unknown()
+        elif self.auto:
+            self.start()
+        else:
+            self.notice=self.t("Автопоиск отключён. Поиск отправит фильтры на рынок.",
+                               "Auto-search off. Search will send filters to trade.")
+            self.home()
+
+    def pager(self,n,offset,size,go):
+        if n<=size:
+            return
+        bar=self.row()
+        self.button(bar,"‹",lambda:go((offset-size) if offset else ((n-1)//size)*size))
+        self.label(bar,f"{offset+1} – {min(n,offset+size)}  /  {n}",theme.SOFT,side="left",padx=8)
+        self.button(bar,"›",lambda:go(offset+size if offset+size<n else 0))
+        return bar
+
+    def unknown(self,offset=0):
+        self.clear()
+        t=self.t
+        names=trade.candidates(self.item)
+        def value(name):
+            return self.prices.lookup(name) if self.prices else None
+        names=sorted(names,key=lambda name:value(name) or float("inf"))
+        self.label(self.row(),t("Неопознанный предмет","Unidentified item"),theme.ACCENT,True,side="left")
+        self.label(self.row(),t("Возможные варианты по базе · точное имя неизвестно","Possible base matches · exact name unknown")
+                   if names else t("В справочнике нет вариантов для этой базы","No known variants for this base"),theme.SOFT,side="left")
+        for i,name in enumerate(names[offset:offset+7]):
+            price=value(name)
+            self.line(self.parent,self.app.item_title(name),
+                      format_price(price,self.prices.rates) if price else "—",i,
+                      lambda name=name:self.variant(name))
+        self.pager(len(names),offset,7,self.unknown)
+
+    def variant(self,name):
+        from dataclasses import replace
+        copy=replace(self.item,name=name,unidentified=False,raw="",explicit_mods=[],implicit_mods=[])
+        view=TradeHUD(self.app,copy)
+        view.origin=self
+        view.open()
+
+    def line(self,parent,title,price,index,fn=None,status="",age=""):
+        bg=theme.PANEL if index%2==0 else theme.SIDE
+        c=tk.Canvas(parent,width=self.width,height=round(34*self.scale),bg=bg,highlightthickness=0)
+        c.pack(fill="x")
+        y=round(17*self.scale)
+        def text(x,caption,color):
+            c.create_text(round(x*self.scale),y,anchor="w",text=caption,fill=color,font=("Segoe UI",self.size-1))
+        if status:
+            color={"online":theme.MINT,"afk":"#dfa2ec","offline":theme.SOFT}.get(status,theme.DIM)
+            text(8,"●",color)
+            from tkinter.font import Font
+            font=Font(root=c,font=("Segoe UI",self.size-1))
+            shown=title
+            if font.measure(title)>233*self.scale:
+                shown=title[:30]
+                while shown and font.measure(shown+"…")>233*self.scale:
+                    shown=shown[:-1]
+                shown+="…"
+            text(27,shown,theme.INK)
+            text(265,age,theme.SOFT)
+        else:
+            text(10,title[:37],theme.ACCENT if not fn else theme.INK)
+        price_text(c,self.width-round((32 if fn else 12)*self.scale),y,text=game_text(self.app,price),
+                   font=("Segoe UI",self.size,"bold"),anchor="e",fill=theme.INK)
+        if fn:
+            text(492,"›",theme.ACCENT)
+            c.config(cursor="hand2")
+            c.bind("<Button-1>",lambda e:fn())
+            c.bind("<Enter>",lambda e:c.config(bg=theme.HOVER))
+            c.bind("<Leave>",lambda e:c.config(bg=bg))
+
+    def valuation(self,band,show):
+        t=self.t
+        px=lambda x:round(x*self.scale)
+        c=tk.Canvas(self.results,width=self.width,height=px(64),bg=theme.PANEL,highlightthickness=0)
+        c.pack(fill="x",pady=(0,3))
+        c.create_rectangle(px(170),0,px(340),px(64),fill=theme.SELECT,outline="")
+        c.create_line(px(170),1,px(340),1,fill=theme.ACCENT,width=2)
+        if band.low==band.high:
+            # The first page is sorted cheapest first and may omit most of the market.
+            partial=getattr(self.batch,"total",len(self.batch))>len(self.batch)
+            confidence=t(("Низкая","Средняя","Высокая"),("Low","Medium","High"))[band.confidence] if not partial else t("Частичная","Partial")
+            for x,label,value in ((85,t("Учтено лотов","Offers used"),str(band.used)),
+                                  (425,(t("Выборка","Sample") if partial else t("Уверенность","Confidence")),confidence)):
+                c.create_text(px(x),px(16),text=label,font=("Segoe UI",self.size-2),fill=theme.SOFT)
+                c.create_text(px(x),px(42),text=value,font=("Segoe UI Semibold",self.size),fill=theme.INK)
+        for i,(label,value) in enumerate(((t("Минимум","Low"),band.low),
+                        (t("Медиана","Median")+f" · {band.used}",band.middle),
+                        (t("Максимум","High"),band.high))):
+            if band.low==band.high:
+                if i!=1:
+                    continue
+                label=t("Цена лотов","Listing price")
+            x=px(85+170*i)
+            color=theme.ACCENT if i==1 else theme.SOFT
+            c.create_text(x,px(16),text=label,font=("Segoe UI",self.size-2),fill=color)
+            for size in range(self.size+(2 if i==1 else 0),6,-1):
+                group=price_text(c,x,px(42),text=game_text(self.app,show(value)),
+                    font=("Segoe UI",size,"bold"),anchor="center",fill=theme.INK)
+                left,_,right,_=c.bbox(group)
+                if right-left<=px(160) or size==7:
+                    break
+                c.delete(group)
+
+    def trend(self):
+        name=self.item.market_name
+        if not self.prices or self.item.rarity not in ("Unique","Gem","Currency"):
+            return
+        value=self.prices.lookup(name)
+        if not value:
+            return
+        bar=self.row(theme.PANEL)
+        self.label(bar,"poe.ninja   "+self.app.local(format_price(value,self.prices.rates)),
+                   theme.SOFT,side="left",padx=8,pady=4)
+        points=self.prices.trends.get(name.lower(),[])
+        samples=[(i,p) for i,p in enumerate(points) if p is not None]
+        if len(samples)<2:
+            return
+        vals=[p for _,p in samples]
+        color=theme.MINT if vals[-1]>=0 else "#ff96b0"
+        self.label(bar,self.t("7 дн. ","7 days ")+f"{vals[-1]:+.1f}%",color,side="right",padx=8)
+        c=tk.Canvas(bar,width=108,height=30,highlightthickness=0,bg=theme.PANEL)
+        c.pack(side="right")
+        span=max(vals)-min(vals)
+        prev=None
+        for i,p in samples:
+            x,y=4+100*i/(len(points)-1),15 if span==0 else 25-20*(p-min(vals))/span
+            if prev and i==prev[0]+1:
+                c.create_line(*prev[1:],x,y,fill=color,width=2)
+            c.create_oval(x-2,y-2,x+2,y+2,fill=color,outline="")
+            prev=i,x,y
+
+    def home(self):
+        from guest_trade import age
+        self.clear()
+        t=self.t
+        bar=self.row()
+        if hasattr(self,"origin"):
+            self.button(bar,t("‹ Варианты","‹ Variants"),self.origin.open)
+        self.label(bar,t("Рынок","Trade"),theme.ACCENT,True,side="left",padx=6)
+        if self.item.item_level:
+            self.label(bar,f"iLvl {self.item.item_level}",theme.SOFT,side="left",padx=4)
+        self.label(bar,self.app.league_title(self.league),theme.SOFT,side="right",padx=6)
+        self.trend()
+        data=self.batch
+        self.summary=self.label(self.row(),self.notice or
+            t("Загружено лотов","Loaded listings")+f"   {len(data)} / {getattr(data,'total',len(data))}"+
+            (t("   ·   кеш","   ·   cached") if self.cached else ""),theme.MINT,True,side="left",padx=5)
+        self.results=tk.Frame(self.parent,bg=theme.SIDE)
+        self.results.pack(fill="x")
+        rates=self.prices.rates if self.prices else {}
+        bands=price_bands(data,rates)
+        for band,show in bands:
+            self.valuation(band,show)
+        for i,q in enumerate(data[self.page:self.page+self.per_page]):
+            name=self.app.item_title(q.name or q.base)
+            self.line(self.results,name,q.price,i+1,lambda q=q:self.detail(q),q.status,age(q.indexed,self.ru))
+        if data:
+            self.label(self.row(),t("Нажмите на лот для сравнения · цены объявлений",
+                                    "Select a listing to compare · asking prices"),theme.SOFT,side="left")
+        paging=self.pager(len(data),self.page,self.per_page,self.browse)
+        if self.pending:
+            return
+        if getattr(data,"remaining",0):
+            self.button(paging or self.row(),t("Загрузить ещё","Load more"),lambda:self.start(True),side="right")
+        if self.simulated:
+            self.label(self.row(),t("Модель · изменено свойств","Simulation · changed values")+f"   {len(self.simulated)}",theme.ACCENT,side="left")
+        if self.item.rarity=="Gem":
+            self.label(self.row(),t("Качество","Quality")+f" ≥ {self.item.quality or 0}%   ·   "+
+                       t("Гнёзда","Sockets")+f" ≥ {trade.sockets(self.item)}",theme.SOFT,side="left")
+        bar=self.row()
+        self.button(bar,t("Свойства","Stats")+f" · {len(self.selected)}",self.filters)
+        self.button(bar,t("Условия","Options"),self.settings)
+        self.button(bar,t("Найти цены","Find prices"),self.start,True,side="right")
+
+    def browse(self,offset):
+        self.page=offset
+        self.home()
+
+    def detail(self,q,offset=0):
+        from guest_trade import age
+        self.clear()
+        t=self.t
+        bar=self.row()
+        self.button(bar,t("‹ Лоты","‹ Listings"),self.home)
+        self.label(bar,self.app.item_title(q.base)[:32],theme.ACCENT,True,side="left",padx=8)
+        status={"online":t("В сети","Online"),"offline":t("Не в сети","Offline"),
+                "afk":t("Отошёл","AFK"),"unknown":"—"}[q.status]
+        self.line(self.parent,f"{status}  ·  {age(q.indexed,self.ru)}  ·  iLvl {q.level or '—'}",q.price,0)
+        own={m.key:m.value for m in self.mods if m.key}
+        parsed=trade.from_page(self.item,[q.row()],False)
+        other=trade.filters_for(parsed[0][0]) if parsed else []
+        theirs={m.key:m.value for m in other if m.key}
+        rows=[]
+        for m in self.mods:
+            if m.key in self.selected:
+                v=theirs.get(m.key)
+                diff=f"{v:g} ({v-m.value:+g})" if v is not None else "—"
+                rows.append((m.line,diff,theme.MINT if v is not None and v>=m.value else theme.SOFT))
+        for line,key,tier in q.rolls:
+            name=trade.translated_stat(line,key) if self.ru else line
+            if tier:
+                tier=re.sub(r"[PSGT]?(\d+)",r"T\1",tier)
+            rows.append((name,tier,theme.ACCENT if key in own else theme.SOFT))
+        for line in q.properties:
+            rows.append((line,"",theme.SOFT))
+        if q.tiers and not any(r[2] for r in q.rolls):
+            rows.extend((name,tier,theme.SOFT) for name,tier in q.tiers)
+        self.label(self.row(),t("Ваши свойства → лот (разница)   ·   ниже свойства лота",
+                                "Your stats → listing (difference)   ·   listing stats below"),theme.SOFT,side="left")
+        for i,(line,value,color) in enumerate(rows[offset:offset+9]):
+            bar=self.row(theme.PANEL if i%2==0 else theme.SIDE)
+            self.label(bar,value,color,True,side="right",padx=6)
+            self.label(bar,line,theme.INK,side="left",padx=5).config(wraplength=int(self.width*.73),justify="left")
+        self.pager(len(rows),offset,9,lambda i:self.detail(q,i))
+    def invalidate(self):
+        self.batch=()
+        self.page=0
+        self.cached=False
+        self.notice=self.t("Параметры изменены","Filters changed")
+
+    def bounds(self,m):
+        return self.overrides.get(m.key,(round(self.simulated.get(m.key,m.value)*self.percent.get()/100,2),None))
+
+    def filters(self,offset=0):
+        self.clear()
+        t=self.t
+        bar=self.row()
+        self.button(bar,t("‹ Назад","‹ Back"),self.home)
+        def preset(v):
+            self.percent.set(v)
+            self.overrides.clear()
+            self.invalidate()
+            self.filters(offset)
+        for pct in (80,90,100):
+            self.button(bar,str(pct)+"%",lambda p=pct:preset(p),self.percent.get()==pct and not self.overrides)
+        self.button(bar,t("Сброс","Reset"),self.reset,side="right")
+        if any(m.key for m in self.mods):
+            self.button(bar,t("Модель","Model"),self.model,side="right")
+        if self.item.rarity=="Rare" and trade.base(self.item) and trade.category(self.item):
+            def base():
+                self.exact=not self.exact
+                self.invalidate()
+                self.filters(offset)
+            self.button(self.row(),("✓ " if self.exact else "○ ")+t("Та же база","Same base")+" · "+
+                        self.app.item_title(self.item.base_type),base)
+        self.label(self.row(),t("Выберите свойства     ·     Мин. и макс. справа","Select modifiers     ·     Min and max on right"),
+                   theme.SOFT,side="left")
+        def toggle(key):
+            self.selected.symmetric_difference_update({key})
+            self.invalidate()
+            self.filters(offset)
+        def set_value(m,i,v):
+            low,high=self.bounds(m)
+            low,high=(low,v) if i else (v,high)
+            self.overrides[m.key]=(low,high)
+            if low is None and high is None:
+                self.selected.discard(m.key)
+            else:
+                self.selected.add(m.key)
+            self.invalidate()
+            self.filters(offset)
+        for m in self.mods[offset:offset+6]:
+            active=m.key in self.selected
+            bar=self.row(theme.SELECT if active else theme.PANEL)
+            if not m.key:
+                self.label(bar,"—  "+m.line[:55],theme.SOFT,side="left",padx=5)
+                continue
+            for i in (1,0):
+                value=self.bounds(m)[i]
+                title=("≤ " if i else "≥ ")+(f"{value:g}" if value is not None else "—")
+                self.button(bar,title,lambda m=m,i=i:self.number(m.line,self.bounds(m)[i],
+                    lambda v:set_value(m,i,v),lambda:self.filters(offset)),side="right").config(width=7)
+            title=("✓ " if active else "○ ")+(m.tier+"  " if m.tier else "")+m.line
+            if m.key in self.simulated:
+                title+=f" → {self.simulated[m.key]:g}"
+            w=self.label(bar,title,theme.ACCENT if active else theme.INK,side="left",padx=5)
+            w.config(wraplength=int(self.width*.57),justify="left",cursor="hand2")
+            w.bind("<Button-1>",lambda e,k=m.key:toggle(k))
+        self.pager(len(self.mods),offset,6,self.filters)
+        self.button(self.row(),t("Найти цены","Find prices"),self.start,True,side="right")
+
+    def model(self,offset=0):
+        self.clear()
+        t=self.t
+        bar=self.row()
+        self.button(bar,t("‹ Свойства","‹ Stats"),self.filters)
+        self.button(bar,t("Найти цены","Find prices"),self.start,True,side="right")
+        self.label(self.row(),t("Модель · задайте значения для поиска аналогов",
+                                "Model · change values for a hypothetical search"),theme.ACCENT,True,side="left")
+        self.label(self.row(),t("Порог применяется к модели. Очистите поле для отмены.",
+                                "Threshold applies to model values. Clear a value to undo."),theme.SOFT,side="left")
+        mods=[m for m in self.mods if m.key]
+        def save(key,value):
+            if value is None:
+                self.simulated.pop(key,None)
+            else:
+                self.simulated[key]=value
+                self.selected.add(key)
+            self.overrides.pop(key,None)
+            self.invalidate()
+            self.model(offset)
+        for mod in mods[offset:offset+7]:
+            row=self.row(theme.PANEL)
+            self.button(row,f"{self.simulated.get(mod.key,mod.value):g}",
+                        lambda m=mod:self.number(m.line,self.simulated.get(m.key,m.value),
+                        lambda v:save(m.key,v),lambda:self.model(offset)),mod.key in self.simulated,side="right").config(width=8)
+            self.label(row,mod.line,side="left",padx=5).config(wraplength=int(self.width*.7),justify="left")
+        self.pager(len(mods),offset,7,self.model)
+
+    def reset(self):
+        self.simulated.clear()
+        self.selected=set(self.defaults)
+        self.overrides.clear()
+        self.percent.set(90)
+        self.options.clear()
+        self.exact=bool(trade.base(self.item))
+        self.invalidate()
+        self.filters()
+
+    def number(self,title,initial,save,back,integer=False):
+        self.clear()
+        t=self.t
+        self.button(self.row(),t("‹ Отмена","‹ Cancel"),back)
+        self.label(self.row(),title,theme.SOFT,side="left").config(wraplength=self.width-10)
+        value=tk.StringVar(self.parent,"" if initial is None else f"{initial:g}")
+        self.label(self.row(theme.PANEL),"",theme.ACCENT,True,side="left",padx=12,pady=6).config(
+            textvariable=value,font=("Segoe UI",18,"bold"))
+        fresh=True
+        def enter(key):
+            nonlocal fresh
+            old=value.get()
+            if key=="⌫":
+                text=old[:-1]
+            elif key=="×":
+                text=""
+            else:
+                text=("" if fresh else old)+key
+            if len(text)<=9 and text.count(".")<=1 and not (integer and "." in text):
+                value.set(text)
+                fresh=False
+        for keys in ("789","456","123","×0⌫"):
+            bar=self.row()
+            for key in keys:
+                self.button(bar,key,lambda k=key:enter(k),expand=True,fill="x")
+        bar=self.row()
+        if not integer:
+            self.button(bar,",",lambda:enter("."))
+        def accept():
+            raw=value.get()
+            if raw==".":
+                return
+            save((int(raw) if integer else float(raw)) if raw else None)
+        self.button(bar,t("Без границы","Clear"),lambda:save(None))
+        self.button(bar,t("Готово","Apply"),accept,True,side="right")
+
+    def settings(self):
+        self.clear()
+        t=self.t
+        bar=self.row()
+        self.button(bar,t("‹ Назад","‹ Back"),self.home)
+        self.button(bar,t("Найти цены","Find prices"),self.start,True,side="right")
+        def change(key,value):
+            if value is None:
+                self.options.pop(key,None)
+            else:
+                self.options[key]=value
+            self.invalidate()
+            self.settings()
+        def choose(title,key,choices):
+            bar=self.row()
+            self.label(bar,title,theme.SOFT,side="left",padx=5)
+            for value,caption in reversed(choices):
+                self.button(bar,caption,lambda v=value:change(key,v),self.options.get(key)==value,side="right")
+        choose(t("Тип","Type"),"status",[(None,t("Выкуп","Buyout")),("online",t("В сети","Online")),("any",t("Все","Any"))])
+        choose(t("Давность","Listed"),"indexed",[(None,"∞"),("1day",t("1 д","1d")),("3days",t("3 д","3d")),("1week",t("7 д","7d"))])
+        if self.item.rarity not in ("Gem","Unique"):
+            choose(t("Осквернение","Corrupted"),"corrupted",[(None,"—"),(True,t("Да","Yes")),(False,t("Нет","No"))])
+        choose(t("Цена","Price"),"currency",[(None,t("Все","Any")),("exalted","Ex"),("chaos","C"),("divine","Div")])
+        fields=[("price_min",t("Цена от","Price from")),("price_max",t("Цена до","Price to"))]
+        if self.item.rarity!="Gem":
+            fields.extend([("ilvl",t("Уровень предмета от","Minimum item level")),
+                           ("quality",t("Качество от","Minimum quality")),("runes",t("Гнёзда для рун от","Minimum rune sockets"))])
+        for key,title in fields:
+            bar=self.row(theme.PANEL)
+            self.label(bar,title,side="left",padx=6)
+            self.button(bar,str(self.options.get(key,"—")),lambda k=key,l=title:self.number(
+                l,self.options.get(k),lambda v:change(k,v),self.settings,k not in ("price_min","price_max")),side="right").config(width=9)
+
+    def start(self,more=False):
+        if self.pending or not self.alive():
+            return
+        t=self.t
+        minimums,maximums={},{}
+        for m in self.mods:
+            if m.key in self.selected:
+                lo,hi=self.bounds(m)
+                if lo is not None:
+                    minimums[m.key]=lo
+                if hi is not None:
+                    maximums[m.key]=hi
+                if lo is not None and hi is not None and hi<lo:
+                    self.notice=t("Минимум выше максимума","Minimum exceeds maximum")
+                    self.home()
+                    return
+        options=dict(self.options)
+        if maximums:
+            options["maximums"]=maximums
+        if more:
+            options["more"]=True
+        self.pending=True
+        self.notice=t("Поиск предложений…","Searching listings…")
+        self.home()
+        queue=SimpleQueue()
+        def run():
+            try:
+                queue.put(market.find(self.league,self.item,minimums,self.exact,**options))
+            except Unavailable as e:
+                queue.put(e)
+            except Exception:
+                queue.put(Unavailable("offline"))
+        def poll():
+            if not self.alive():
+                return
+            if queue.empty():
+                self.app.root.after(70,poll)
+                return
+            self.pending=False
+            self.finish(queue.get(),more)
+        threading.Thread(target=run,daemon=True).start()
+        self.app.root.after(70,poll)
+
+    def finish(self,result,more=False):
+        if isinstance(result,Unavailable):
+            self.notice=message(result,self.t)
+        else:
+            old=len(self.batch)
+            self.batch,self.cached=result
+            self.page=old//self.per_page*self.per_page if more and len(self.batch)>old else 0
+            self.notice="" if self.batch else self.t("Нет лотов · ослабьте фильтры","No listings · relax filters")
+        self.home()

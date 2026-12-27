@@ -24,6 +24,9 @@ for row in (ASSETS/"ru.tsv").read_text(encoding="utf-8").splitlines():
 
 
 def display(name):
+    level=re.fullmatch(r"(.+) \(Level (\d+)\)",name)
+    if level:
+        return display(level[1])+f" (ур. {level[2]})"
     if name.endswith(")") and " (" in name and fold(name) not in names:
         prefix,base=name[:-1].rsplit(" (",1)
         return prefix+" ("+names.get(fold(base),base)+")"
@@ -44,7 +47,7 @@ HEADERS={"класс предметов":"Item Class","класс предмет
          "размер стопки":"Stack Size","уровень":"Level","требования":"Requirements",
          "требуется":"Requires","броня":"Armour","уклонение":"Evasion Rating",
          "энергетический щит":"Energy Shield","физический урон":"Physical Damage",
-         "урон от стихий":"Elemental Damage","атак в секунду":"Attacks per Second",
+         "стихийный урон":"Elemental Damage","скорость атак":"Attacks per Second","шанс нанесения критического удара":"Critical Hit Chance","урон от стихий":"Elemental Damage","атак в секунду":"Attacks per Second",
          "шанс критического удара":"Critical Hit Chance","дух":"Spirit","примечание":"Note",
          "цена":"Price","дарует умение":"Grants Skill","шанс блока":"Block Chance",
          "уровень путевого камня":"Waystone Tier"}

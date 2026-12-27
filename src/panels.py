@@ -136,6 +136,8 @@ def stash_evidence(img):
 
 
 def _add(slots,rect,name,score,lookup,count=1,unique=False):
+    if not s.trusted_currency(name,score):
+        return
     unit=lookup(name)
     if unit is None:
         return
@@ -157,10 +159,17 @@ def _summary(slots):
 def ritual_prices(img,grid,names,matrix,meta,lookup):
     x,y,dx,dy=grid
     bounds=lambda i,j:(round(x+i*dx),round(y+j*dy))
+    import native_scan
+    rectangles=[(*bounds(i+.05,j+.05),*bounds(i+.95,j+.95)) for j in range(10) for i in range(12)]
+    flags=native_scan.occupied(img,rectangles)
     occupied=set()
     for j in range(10):
         for i in range(12):
-            cell=np.asarray(img.crop((*bounds(i+.05,j+.05),*bounds(i+.95,j+.95))))
+            if flags is not None:
+                if flags[j*12+i]:
+                    occupied.add((i,j))
+                continue
+            cell=np.asarray(img.crop(rectangles[j*12+i]))
             if (cell.max(axis=2)>30).mean()>.04 or (cell[:,:,2]>21).mean()>.25:
                 occupied.add((i,j))
     footprints={(m.get("w",1),m.get("h",1)) for m in meta if m['category'].startswith("Unique")}
@@ -211,7 +220,7 @@ def ritual_prices(img,grid,names,matrix,meta,lookup):
                         break
     slots=[]
     for score,cells,rect,name,unique in sorted(choices,key=lambda a:-a[0]):
-        if not cells<=occupied:
+        if not cells<=occupied or not s.trusted_currency(name,score):
             continue
         occupied-=cells
         count=1
@@ -219,6 +228,23 @@ def ritual_prices(img,grid,names,matrix,meta,lookup):
             l,t,w,h=rect
             count=s.read_stack_count(img.crop((l,t,l+w,t+h))) or 1
         _add(slots,rect,name,score,lookup,count,unique=unique)
+    # Deferred items lose colour and carry a seal. Require agreement of
+    # interior luminance and horizontal edges, ignoring borders and the seal.
+    for w,h in sorted(footprints,key=lambda p:-p[0]*p[1]):
+        if w*h<4:
+            continue
+        indices=[k for k,m in enumerate(meta) if (m.get("w"),m.get("h"))==(w,h)
+                 and m["category"].startswith("Unique")]
+        for i,j in sorted(occupied):
+            cells={(a,b) for a in range(i,i+w) for b in range(j,j+h)}
+            if not cells<=occupied:
+                continue
+            l,t=bounds(i,j)
+            r,b=bounds(i+w,j+h)
+            hit=dim_gear(img.crop((l,t,r,b)),names,matrix,indices)
+            if hit:
+                _add(slots,(l,t,r-l,b-t),*hit,lookup,unique=True)
+                occupied-=cells
     # Search only uncovered cells for dimmed or partly covered art.
     for i,j in sorted(occupied):
         l,t=bounds(i,j)
@@ -235,6 +261,25 @@ def ritual_prices(img,grid,names,matrix,meta,lookup):
         if hit:
             _add(slots,rect,hit[0],hit[1],lookup)
     return _summary(slots)
+
+
+def dim_gear(crop,names,matrix,indices):
+    if len(indices)<2:
+        return
+    rgb=np.asarray(crop.resize((32,32))).astype(np.float32)
+    if (rgb.max(2)>115).mean()>.04:
+        return
+    shape=art_score(crop,names,matrix,indices,30)
+    if shape[0][0]<.59 or shape[0][0]-shape[1][0]<.075:
+        return
+    def edges(a):
+        return np.diff(a,axis=2)[:,2:26,2:-2].reshape(len(a),-1)
+    target=edges(rgb[None,:,:,1])[0]
+    templates=edges(matrix[indices].reshape(-1,32,32,3).mean(3))
+    scores=(templates@target)/(np.linalg.norm(templates,axis=1)*np.linalg.norm(target)+1e-8)
+    a,b=np.argsort(scores)[-2:]
+    if scores[b]>.29 and scores[b]-scores[a]>.08 and names[indices[b]]==shape[0][1]:
+        return shape[0][1],shape[0][0]
 
 
 _art_cache={}

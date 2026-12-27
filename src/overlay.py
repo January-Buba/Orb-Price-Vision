@@ -33,6 +33,7 @@ from pathlib import Path
 import keyboard  # global hotkeys + sending Ctrl+C
 
 from item_parser import parse_item
+from orb_prices import game_text, price_text, SPLIT
 from price_sources import (NinjaClient, RateLimited,
                            TradeUnavailable, format_price, format_total_price,
                            price_age_text)
@@ -90,6 +91,7 @@ DEFAULT_CONFIG = {
     # (max once/30s; 304s make it near-instant, 429 backs off).
     "ninja_ttl_seconds": 120,
     "opacity": 0.92,
+    "currency_icons": False,
     "stash_labels": True,       # price labels drawn on stash slots
     "stash_labels_unrecognized": False,  # "?" on unrecognized slots
     # Ctrl+F results are labels-only by default: price
@@ -572,17 +574,17 @@ def label_specs(slot_results, rates, highlight_best=False):
             # (video82: 2.52 div runner-up also gold beside the
             # 3.03 div star). Other rows keep normal tiers.
             color = ("#ffffff" if total * rates.get("chaos", 0) >= 1
-                     else "#b8ab90")
+                     else theme.SOFT)
         elif total >= 1:
             color = theme.GLOW
         elif total * rates.get("chaos", 0) >= 1:
             color = "#ffffff"
         else:
-            color = "#b8ab90"
+            color = theme.SOFT
         text = format_price(total, rates)
         if is_best:
             text = "★ " + text
-            color = "#ffd75e"
+            color = theme.ACCENT
         x, y, w, h = s["rect"]
         if s.get("align") == "left":
             # Printed list (Runeshape): pill LEFT edge pinned to
@@ -1209,7 +1211,7 @@ class LabelOverlay:
                 sfont = ("Segoe UI", max(8, round(spec[4] * scale)),
                          "bold") if len(spec) > 4 else font
                 left = len(spec) > 5 and spec[5] == "left"
-                tid = c.create_text(x, y, text=text, font=sfont,
+                tid = price_text(c, x, y, text=text, font=sfont,
                                     anchor="sw" if left else "se",
                                     fill=color, tags=(tag,))
                 bbox = c.bbox(tid)
@@ -1223,9 +1225,15 @@ class LabelOverlay:
                     if dx:
                         c.move(tid, dx, 0)
                         pr = (pr[0] + dx, pr[1], pr[2] + dx, pr[3])
-                    pill = c.create_rectangle(
-                        *pr, fill=theme.SIDE, outline=theme.LINE,
-                        width=1, tags=(tag,))
+                    hot="★" in text
+                    style=dict(fill=theme.BEST if hot else theme.SIDE,outline=theme.ACCENT if hot else theme.LINE,width=1,tags=(tag,))
+                    if hasattr(c,"create_polygon"):
+                        l,t,r,b=pr
+                        k=min(5,(b-t)//3)
+                        pill=c.create_polygon(l+k,t,r-k,t,r,t,r,t+k,r,b-k,r,b,r-k,b,l+k,b,l,b,l,b-k,l,t+k,l,t,
+                                              smooth=True,**style)
+                    else:
+                        pill=c.create_rectangle(*pr,**style)
                     c.tag_lower(pill, tid)
                     rects.append(pr)
             for x, y, w, h in unrecognized_rects:
@@ -1252,7 +1260,7 @@ class LabelOverlay:
                     continue
                 if style:
                     font_size, box_h = style
-                    tid = c.create_text(
+                    tid = price_text(c,
                         x, y, text=text, anchor="center",
                         font=("Segoe UI", font_size, "bold"),
                         fill=theme.GLOW, tags=(tag,))
@@ -1273,7 +1281,7 @@ class LabelOverlay:
                         c.tag_lower(pill, tid)
                         rects.append(pr)
                     continue
-                tid = c.create_text(x, y, text=text, font=total_font,
+                tid = price_text(c, x, y, text=text, font=total_font,
                                     anchor="s", fill=theme.GLOW,
                                     tags=(tag,))
                 bbox = c.bbox(tid)
@@ -1522,7 +1530,7 @@ class Overlay:
         self.ninja.start_background_refresh()
         self.rates = {}
         self.loot = LootTracker(APP_DIR / ("loot-" + storage.key(cfg["profile"] + "|" + cfg["league"]) + ".json"))
-        self.last_trade_url = "https://www.pathofexile.com/trade2/search/poe2/" + __import__("urllib.parse").parse.quote(cfg["league"], safe="")
+        self.last_trade_url = "https://pathofexile2.com/trade/search/poe2/" + __import__("urllib.parse").parse.quote(cfg["league"], safe="")
         self._busy = False
         self._scanning = False
         self._stash_scanning = False
@@ -1634,9 +1642,12 @@ class Overlay:
         # three threads means startup readiness = slowest one
         # (ninja fetch ~2s), not their sum. All background; the
         # window/hotkeys are usable immediately.
+        client = self.ninja
         def prices():
             try:
-                ninja = self.ninja.prices()
+                ninja = client.startup_prices()
+                if self.ninja is not client:
+                    return
                 self.rates = ninja.rates
                 self._name_index = (ninja.fetched_at,
                                     build_name_index(ninja.categories))
@@ -1734,19 +1745,29 @@ class Overlay:
             pass
 
     def show(self, title: str, body: str, near_mouse: bool = True,
-             auto_hide: bool = False, actions=None, draw=None):
+             auto_hide: bool = False, actions=None, draw=None, icon_name=None, trade_view=None):
         """Show the panel. auto_hide=True only for final Ctrl+F
         results: arms click-to-hide (+ opt-in timeout timer).
         Any other panel (progress, price check, categories) disarms,
         so a stale scan timer never hides an unrelated panel."""
+        self._trade_view=trade_view
         def _do():
+            if trade_view is not None and self._trade_view is not trade_view:
+                return
+            if trade_view is not None:
+                self.trade_btn.pack_forget()
+            elif not self.trade_btn.winfo_manager():
+                self.trade_btn.pack(side="left")
             suffix = "" if draw or self.ninja.status=="online" else self.tr("  •  локально / неполно","  •  offline / partial")
-            self.title_lbl.config(text=f"Orb Price Vision   /   {self.local(title)}{suffix}")
+            from market_art import thumbnail
+            self.title_lbl.image=thumbnail(self.title_lbl,icon_name,38)
+            self.title_lbl.config(image=self.title_lbl.image or "",compound="left",
+                                  text=f"   {self.local(title)}{suffix}" if self.title_lbl.image else f"Orb Price Vision   /   {self.local(title)}{suffix}")
             if self.cfg["lang"]=="ru" and ("unavailable" in title or " error" in title or title=="poe.ninja" or body.startswith(("Refresh failed:", "poe.ninja unavailable:"))):
                 from locales import friendly_error
                 body_text=friendly_error(body)
             else:
-                body_text = self.local(body)
+                body_text = game_text(self, body)
             self.lines=body_text.splitlines()
             self.page_size=8 if self.cfg["compact"] else max(5,int((self.root.winfo_screenheight()-215)/(self.cfg["size"]*self.root.winfo_fpixels("1i")/72*1.4)))
             self.offset=0
@@ -1754,10 +1775,17 @@ class Overlay:
                              font=("Consolas", self.cfg["size"]))
             for w in self.action_row.winfo_children()+self.rows.winfo_children():
                 w.destroy()
-            if draw:
+            self.price_canvas = None
+            if not draw and SPLIT.search(body_text):
+                self.price_canvas = tk.Canvas(self.rows, bg=theme.SIDE, highlightthickness=0)
+                self.price_canvas.pack(fill="both", expand=True)
+                self.price_canvas.bind("<MouseWheel>", lambda e:self.scroll_body(-1 if e.delta>0 else 1))
+                self.scroll_body(0)
+            if draw or self.price_canvas is not None:
                 self.body.pack_forget()
                 self.rows.pack(fill="both", expand=True, padx=12, pady=4, before=self.action_row)
-                draw(self.rows)
+                if draw:
+                    draw(self.rows)
             else:
                 self.rows.pack_forget()
                 self.body.pack(fill="both", expand=True, padx=12, pady=4, before=self.action_row)
@@ -1788,6 +1816,7 @@ class Overlay:
         self.root.after(0, _do)
 
     def hide(self):
+        self._trade_view=None
         if getattr(self, '_settings_win', None) is not None and getattr(self, '_capture_key', None) is None:
             self._close_settings()
         self._disarm_auto_hide()
@@ -1822,7 +1851,7 @@ class Overlay:
             return
         if hasattr(self,"local"):
             def localized(rows):
-                return [(x,y,self.local(text),*rest) for x,y,text,*rest in rows]
+                return [(x,y,game_text(self,text),*rest) for x,y,text,*rest in rows]
             specs,totals=localized(specs),localized(totals)
         if self.cfg.get("show_scan_panel", False):
             self.show(panel_title, panel_body, auto_hide=True)
@@ -1839,7 +1868,18 @@ class Overlay:
 
     def scroll_body(self,step):
         self.offset=max(0,min(len(self.lines)-self.page_size,self.offset+step*self.page_size))
-        self.body.config(text="\n".join(self.lines[self.offset:self.offset+self.page_size]))
+        page = self.lines[self.offset:self.offset+self.page_size]
+        c = self.price_canvas
+        if c is None:
+            self.body.config(text="\n".join(page))
+            return
+        from tkinter import font as tkfont
+        font = ("Consolas", self.cfg["size"])
+        height = tkfont.Font(root=c, font=font).metrics("linespace")
+        c.delete("all")
+        for i, line in enumerate(page):
+            price_text(c, 2, (i+.5)*height, text=line, font=font, anchor="w", fill=theme.INK)
+        c.configure(width=c.bbox("all")[2]+2, height=height*min(self.page_size,len(self.lines)))
 
     def _open_trade(self):
         if self.last_trade_url:
@@ -1851,11 +1891,19 @@ class Overlay:
             return
         if self._busy:
             return
+        self._trade_view=None
         before = ctypes.windll.user32.GetClipboardSequenceNumber()
         # Windows physical Ctrl+C, independent of the current keyboard layout.
         keyboard.send(46 if ctypes.windll.user32.GetAsyncKeyState(0x11) & 0x8000 else [29,46])
         self._busy = True
-        self.root.after(180, self.read_item, before)
+        pending=object()
+        self._trade_view=pending
+        def copied():
+            if self._trade_view is pending:
+                self.read_item(before)
+            else:
+                self._busy=False
+        self.root.after(180,copied)
 
     def read_item(self, before=None):
         self._busy = False
@@ -1874,6 +1922,20 @@ class Overlay:
         if waystone:
             self.show_map(waystone)
             return
+        equipment=item.rarity in ("Rare","Magic","Unique") or (
+            item.rarity=="Gem" and not item.base_type.startswith("Uncut "))
+        if item.rarity=="Unique" and item.unidentified:
+            from trade_hud import TradeHUD
+            TradeHUD(self,item).open()
+            return
+        if equipment and not item.unidentified:
+            if before is not None:
+                from trade_hud import TradeHUD
+                TradeHUD(self,item).open()
+                return
+            if item.rarity!="Unique":
+                self.open_appraisal(item)
+                return
         self._busy = True
         client, loot = self.ninja, self.loot
         def worker():
@@ -1890,17 +1952,22 @@ class Overlay:
                 if name == "Divine Orb" and item.rarity=="Currency" and not item.unidentified:
                     value = 1
                 message = self.tr("Нет оценки. Сравните цены на сайте торговли.", "No estimate. Compare on Trade.")
+                from reward_info import guide
+                drops=guide(item.name,prices,self.cfg["lang"]=="ru")
                 def complete():
                     self._busy = False
                     if loot is not self.loot:
                         return
                     actions=[(self.tr("Сравнить цены", "Compare prices"),lambda:self.estimate(item.display_name))]
+                    comparable=item.rarity=="Unique" and not item.unidentified
+                    if comparable:
+                        actions=[(self.tr("Оценить на рынке","Check market"),lambda:self.open_appraisal(item))]
                     if value is not None:
                         count = item.stack_size or 1
                         loot.add(item.display_name, value * count)
-                        self.show(self.item_title(item.display_name), f"{format_price(value, prices.rates)} × {count}  =  {format_price(value*count, prices.rates)}"+f"\npoe.ninja   •   {client.status}   •   {client.age_text()}")
+                        self.show(self.item_title(item.display_name), f"{format_price(value, prices.rates)} × {count}  =  {format_price(value*count, prices.rates)}"+f"\npoe.ninja   •   {client.status}   •   {client.age_text()}"+drops,icon_name=item.name,actions=actions if comparable else None)
                     else:
-                        self.show(self.item_title(item.display_name), message+"\n"+"\n".join(item.explicit_mods[:8]),actions=actions)
+                        self.show(self.item_title(item.display_name), message+"\n"+"\n".join(item.explicit_mods[:8])+drops,actions=actions,icon_name=item.name)
                     self.changed()
                 self.root.after(0, complete)
             except Exception as exc:

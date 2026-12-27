@@ -120,3 +120,18 @@ def test_background_revalidate_and_backoff():
     out2 = c2._prices_locked()
     assert out2.fetched_at == old.fetched_at, out2.fetched_at
     assert c2.last_checked_at > time.time() - 5
+
+
+def test_startup_checks_fresh_snapshot_only_when_enabled(monkeypatch):
+    client=NinjaClient("Check startup")
+    cached=client._cache=fake_ninja()
+    cached.fetched_at=time.time()
+    calls=[]
+    monkeypatch.setattr(client,"_refresh_in_background",lambda:calls.append(1))
+    client.enabled=False
+    assert client.startup_prices() is cached and not calls
+    client.enabled=True
+    assert client.startup_prices() is cached and calls==[1]
+    client._cache=None
+    monkeypatch.setattr(client,"_prices_locked",lambda:cached)
+    assert client.startup_prices() is cached and calls==[1]

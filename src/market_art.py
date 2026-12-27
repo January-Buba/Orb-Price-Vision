@@ -65,3 +65,29 @@ class MarketArt:
             tree.after(130,visible)
         tree.after_idle(visible)
 
+
+def thumbnail(widget,name,size):
+    """Use only the existing icon cache. Keep visible icons on their widgets."""
+    if not name:
+        return None
+    try:
+        version=icons.MANIFEST_PATH.stat().st_mtime_ns
+        if getattr(thumbnail,"version",None)!=version:
+            data=icons._load_manifest() or {}
+            thumbnail.files={m.get("name",key).casefold():m["file"]
+                             for key,m in data.get("items",{}).items() if m.get("file")}
+            thumbnail.version=version
+            thumbnail.cache={}
+        file=thumbnail.files.get(name.casefold())
+        if not file or Path(file).name!=file:
+            return None
+        key=(file,size,id(widget.tk))
+        if key not in thumbnail.cache:
+            with Image.open(icons.ICONS_DIR/file) as im:
+                im.thumbnail((size,size),Image.Resampling.LANCZOS)
+                if len(thumbnail.cache)>=256:
+                    thumbnail.cache.clear()
+                thumbnail.cache[key]=ImageTk.PhotoImage(im.convert("RGBA"),master=widget)
+        return thumbnail.cache[key]
+    except (OSError,ValueError):
+        return None

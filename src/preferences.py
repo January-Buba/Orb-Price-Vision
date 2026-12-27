@@ -7,7 +7,7 @@ import theme
 import re
 from overlay import DEFAULT_CONFIG, CONFIG_PATH, sanitize_hotkeys
 
-DEFAULT_CONFIG.update(network=False,ocr_lang="auto",live_scan=True,live_ritual=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],theme=theme.DEFAULT,accent="")
+DEFAULT_CONFIG.update(guest_trade=True,network=False,ocr_lang="auto",live_scan=True,live_ritual=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],theme=theme.DEFAULT,accent="")
 PROFILES = storage.HOME / "profiles.json"
 
 
@@ -69,4 +69,5 @@ def imported(path, current):
         raise ValueError("Orb Price Vision JSON")
     result = clean(data)
     result["network"] = current["network"]
+    result["guest_trade"]=current.get("guest_trade",False)
     return result

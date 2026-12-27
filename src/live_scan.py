@@ -6,7 +6,8 @@ import theme
 import time
 from queue import SimpleQueue
 import numpy as np
-from PIL import Image,ImageGrab,ImageTk
+from PIL import Image,ImageGrab
+from orb_prices import game_text,price_text
 import desktop
 import panels
 import screen_scan as sc
@@ -182,7 +183,6 @@ def only_lost(new,old):
 
 
 class LiveView(LabelOverlay):
-    currency=None
 
     def render(self,app,area,result):
         _,ox,oy,w,h=area
@@ -191,12 +191,12 @@ class LiveView(LabelOverlay):
         glyphs=[]
         if app.cfg["stash_labels"]:
             if grid:
-                glyphs=[(x,y,app.local(text),colour,max(8,round(10*scale)))
+                glyphs=[(x,y,game_text(app,text),colour,max(8,round(10*scale)))
                         for x,y,text,colour in label_specs(slots,rates,True)]
             else:
                 for item in slots:
                     x,y,width,height=item["rect"]
-                    text=app.local(format_price(item["total"],rates))
+                    text=game_text(app,format_price(item["total"],rates))
                     if item["estimate"]:
                         text=app.tr("от ","from ")+text
                     glyphs.append((min(w-135*scale,x+width+12*scale),y+height*.72,text,
@@ -216,6 +216,8 @@ class LiveView(LabelOverlay):
         title=app.tr("Награды Ритуала","Ritual rewards")
         if len(rows)>limit:
             title+=f"   {limit}/{len(rows)}"
+        from market_art import thumbnail
+        self.row_icons=[]
         rows=rows[:limit]
         right=left+width
         bottom=top+(len(rows)+1)*row_h
@@ -229,13 +231,6 @@ class LiveView(LabelOverlay):
         box(left,top,right,top+2,theme.ACCENT)
         text(left+14*scale,top+row_h/2,title,bold=True)
         text(right-14*scale,top+row_h/2,app.tr("Цена ↓","Price ↓"),"e",theme.ACCENT,True)
-        if self.currency is None:
-            try:
-                with Image.open(icons.ICONS_DIR/"exalted-orb.webp") as icon:
-                    size=round(20*scale)
-                    self.currency=ImageTk.PhotoImage(icon.convert("RGBA").resize((size,size),Image.Resampling.LANCZOS))
-            except OSError:
-                pass
         for i,(coord,item) in enumerate(rows):
             y0=top+row_h*(i+1)
             cy=y0+row_h/2
@@ -247,17 +242,21 @@ class LiveView(LabelOverlay):
             name=app.item_title(item["name"])
             if item["count"]>1 or item["name"].startswith("Omen of "):
                 name=f'{item["count"]}× '+name
-            name_id=text(left+56*scale,cy,name,color=theme.MINT if not i else theme.INK)
-            if self.currency and rates.get("exalted"):
-                value=f'{item["total"]*rates["exalted"]:.2f}'
+            icon=thumbnail(c,item["name"],max(12,row_h-6))
+            if icon:
+                self.row_icons.append(icon)
+                c.create_image(left+66*scale,cy,image=icon)
+            name_id=text(left+(88 if icon else 56)*scale,cy,name,color=theme.MINT if not i else theme.INK)
+            if rates.get("exalted"):
+                amount=f'{item["total"]*rates["exalted"]:.2f}'
                 if app.cfg["lang"]=="ru":
-                    value=value.replace(".",",")
-                c.create_image(right-18*scale,cy,image=self.currency)
-                end=right-33*scale
+                    amount=amount.replace(".",",")
+                value=game_text(app,amount+" ex")
             else:
-                value=app.local(format_price(item["total"],rates))
-                end=right-9*scale
-            price_id=text(end,cy,value,"e",theme.MINT if not i else theme.INK,not i)
+                value=game_text(app,format_price(item["total"],rates))
+            price_id=price_text(c,right-9*scale,cy,text=value,anchor="e",
+                font=("Segoe UI",-min(row_h-4,round(15*scale)),"bold" if not i else "normal"),
+                fill=theme.MINT if not i else theme.INK)
             while len(name)>3 and c.bbox(name_id)[2]>c.bbox(price_id)[0]-6:
                 name=name[:-1]
                 c.itemconfigure(name_id,text=name+"…")

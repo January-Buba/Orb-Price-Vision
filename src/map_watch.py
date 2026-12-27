@@ -137,6 +137,7 @@ class MapWatch:
         self.tally=Tally()
         self.log=game_log.AreaLog()
         self.log_due=0
+        self.login_pending=False
         self.area=None      # where the player is, None without the game's log
         self.map=None       # the last map, still shown in the tab after leaving it
         self.maps={}        # map -> its list, for a return through a portal
@@ -237,6 +238,29 @@ class MapWatch:
         finally:
             self.results.put((epoch,mods))
 
+    def poll_game(self,hwnd):
+        if not hwnd:
+            if self.log.hwnd:
+                self.log=game_log.AreaLog()
+                self.login_pending=True
+                self.enter(None)
+            return
+        previous=(self.log.hwnd,self.log.generation)
+        place=self.log.poll(hwnd)
+        if previous!=(hwnd,self.log.generation):
+            self.login_pending=True
+        if self.login_pending and place:
+            self.login_pending=False
+            self.maps.clear()
+            self.checked={}
+            self.map=self.area=None
+            self.tally=Tally()
+            self.app.session.reset()
+            self.app.show_current()
+        if place!=self.area:
+            self.app.session.enter(place)
+            self.enter(place)
+
     def tick(self):
         app=self.app
         self.token=app.root.after(150,self.tick)
@@ -248,14 +272,12 @@ class MapWatch:
                 self.add(mods)
         area=game_rect() if chosen else None
         now=time.monotonic()
+        if now>=self.log_due:
+            self.log_due=now+1
+            self.poll_game(area[0] if area else desktop.game_window())
         if not area or now<self.quiet:
             self.hide()
             return
-        if now>=self.log_due:
-            self.log_due=now+1
-            place=self.log.poll(area[0])
-            if place!=self.area:
-                self.enter(place)
         box=pixels(chosen,*area[3:])
         if self.hidden or self.outside() and not self.moving:
             self.hide()

@@ -67,6 +67,8 @@ class ParsedItem:
     enchant_mods: list[str] = field(default_factory=list)
 
     gem_level: int | None = None
+    listing_seller: int | None = None  # anonymous number within one page
+    from_listing: bool = False
 
     @property
     def market_name(self):
@@ -91,7 +93,7 @@ class ParsedItem:
 
 def _clean_mod(line: str) -> str:
     """Strip trailing annotations like ' (implicit)', ' (fractured)', ranges."""
-    line = re.sub(r"\s*\((implicit|enchant|fractured|crafted|desecrated|rune|собственное|зачарование|расколотое|руна|создано)\)\s*$",
+    line = re.sub(r"\s*\((implicit|enchant|fractured|crafted|desecrated|rune|собственное|зачарование|расколотое|руна|создано|осквернённое|оскверненное)\)\s*$",
                   "", line, flags=re.I)
     # Advanced mod descriptions add roll ranges in parentheses: "+35(30-40)% ..."
     line = re.sub(r"(\d)\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)", r"\1", line)
@@ -123,6 +125,9 @@ def parse_item(text: str) -> ParsedItem | None:
             item.rarity = ln.split(":", 1)[1].strip()
         else:
             name_lines.append(ln)
+    if item.rarity=="Normal" and lexicon.fold(item.item_class) in {
+            "skill gems","support gems","spirit gems","камни умений","камни поддержки","камни духа"}:
+        item.rarity="Gem"
     if item.rarity in ("Rare", "Unique") and len(name_lines) >= 2:
         item.name, item.base_type = name_lines[0], name_lines[1]
     elif name_lines:
@@ -130,7 +135,9 @@ def parse_item(text: str) -> ParsedItem | None:
         # trade search will fall back gracefully. Currency/gems: name == base.
         item.name = item.base_type = name_lines[0]
 
-    if item.rarity=="Unique" and len(name_lines)>=2:
+    if item.rarity=="Unique" and len(name_lines)==1 and "Unidentified" in sections[1:]:
+        item.name=item.base_type=lexicon.canonical(item.base_type)
+    elif item.rarity=="Unique" and len(name_lines)>=2:
         item.name=lexicon.canonical(item.name,"UNIQUE")
         item.base_type=lexicon.canonical(item.base_type)
     elif item.rarity=="Rare":
@@ -140,7 +147,7 @@ def parse_item(text: str) -> ParsedItem | None:
         if item.rarity=="Gem":
             item.name=item.base_type=lexicon.canonical(item.base_type)
         level=re.search(r"(?m)^Level:\s*(\d{1,2})\b",text)
-        if level and item.name in ("Uncut Skill Gem","Uncut Support Gem","Uncut Spirit Gem"):
+        if level and (item.rarity=="Gem" or item.name in ("Uncut Skill Gem","Uncut Support Gem","Uncut Spirit Gem")):
             item.gem_level=int(level[1])
 
     # --- Remaining sections ---
