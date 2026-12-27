@@ -285,14 +285,6 @@ class MapWatch:
         else:
             self.draw(area,box)
             self.knob.tick(not self.moving and desktop.alt_held())
-        if self.busy or now<self.due or self.outside() or app._scanning or app._stash_scanning:
-            return
-        self.busy=True
-        self.due=now+INTERVAL
-        if self.thread is None:
-            self.thread=threading.Thread(target=self.consume,name="opv-map",daemon=True)
-            self.thread.start()
-        self.jobs.put((area,box,self.epoch))
 
     def draw(self,area,box):
         if self.knob.grip:

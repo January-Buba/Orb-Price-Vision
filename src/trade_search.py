@@ -17,7 +17,7 @@ SITE="https://pathofexile2.com/trade/search/poe2/"
 NUMBER=re.compile(r"\+?\d+(?:[.,]\d+)?")
 KINDS={
     "jewel":"jewels|самоцветы",
-    "map.tablet":"tablets|таблички",
+    "map.tablet":"tablets|таблички|плитки|плитка",
     "flask.charm":"charms|обереги",
     "accessory.ring":"rings|ring|кольца|кольцо",
     "accessory.amulet":"amulets|amulet|амулеты|амулет",
@@ -339,8 +339,8 @@ def search_query(item,minimums,exact=True,*,maximums=None,status="securable",ind
     return query
 
 
-def search_url(league,item,minimums,exact=True):
-    query=search_query(item,minimums,exact)
+def search_url(league,item,minimums,exact=True,**options):
+    query=search_query(item,minimums,exact,**options)
     payload=gzip.compress(json.dumps(query,separators=(",",":")).encode(),mtime=0)
     return SITE+quote(league.strip() or "Standard",safe="")+"/"+base64.urlsafe_b64encode(payload).decode().rstrip("=")
 
@@ -382,6 +382,21 @@ WEIGHTS={"3299347043":80,"2250533757":30,"3372524247":35,"4220027924":35,
          "1671376347":35,"2923486259":25,"1509134228":100,"1050105434":120}
 
 
+def profile(item,mode):
+    """Select only supported filters. Exact compares recognised rolls, not the item's identity."""
+    mods=[m for m in filters_for(item) if m.key and not m.key.startswith("pseudo.")]
+    suggested_keys=suggested(item)
+    if mode=="exact":
+        return {m.key for m in mods},100,{m.key:(m.value,m.value) for m in mods}
+    if mode=="broad":
+        chosen=[m for m in mods if m.key in suggested_keys]
+        if len(chosen)>2:
+            least=min(chosen,key=lambda m:(WEIGHTS.get(m.key.partition("_")[2],0)>0,m.value))
+            suggested_keys.discard(least.key)
+        return suggested_keys,90,{}
+    return suggested_keys,90,{}
+
+
 def suggested(item):
     mods=[m for m in modifiers(item) if m.key.startswith("explicit.")]
     def score(m):
@@ -406,7 +421,6 @@ class MarketRange:
 
 def market_range(offers,rates,units):
     """Affixsmith-style asking-price band, denominated in divine orbs."""
-    from statistics import median,quantiles
     best={}
     anonymous=False
     for i,(item,price) in enumerate(offers):
@@ -419,17 +433,10 @@ def market_range(offers,rates,units):
             anonymous=True
             seller=-(i+1)
         best[seller]=min(best.get(seller,value),value)
-    values=sorted(best.values())
-    if not values:
+    if not best:
         return None
-    while len(values)>=4 and values[0]<median(values)*.3:
-        values.pop(0)
-    confidence=0
-    if len(values)>=4:
-        q1,_,q3=quantiles(values,method="inclusive")
-        if q3<=3*q1:
-            confidence=2 if len(values)>=8 and q3<=1.6*q1 and not anonymous else 1
-    return MarketRange(values[0],median(values),values[-1],len(values),confidence)
+    import strategy
+    return MarketRange(*strategy.execute("range",dict(values=list(best.values()),anonymous=anonymous)))
 
 
 def listing_price(price,currency):

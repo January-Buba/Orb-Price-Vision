@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 import logging
 import math
-import re
+import copy
 import threading
 import numpy as np
 from PIL import Image,ImageGrab,ImageFilter
@@ -28,72 +28,6 @@ def anchors(center,own):
             yield round(center-386+320.3*c+145.5*r),151+240*c-106*r
 
 
-@lru_cache(maxsize=8)
-def model(own,coarse,partial=False):
-    ids,mask,templates=workshop.portraits("card" if own else "round")
-    use=mask.copy()
-    if own:
-        # Keep the central artwork clear of quantity and selection corners.
-        use[:9,:10]=False
-        use[14:]=False
-    if partial: use[:15]=False
-    if coarse:
-        use[::2,:]=False
-        use[:,::2]=False
-    templates=templates[:,np.repeat(use[mask],3)].astype(np.float32)
-    templates-=templates.mean(1,keepdims=True)
-    templates/=np.maximum(np.linalg.norm(templates,axis=1,keepdims=True),1e-8)
-    y,x=np.where(use)
-    w,h=(126,72) if own else (59,59)
-    return ids,templates,(x+.5)*w/28,(y+.5)*h/len(mask)
-
-
-def correlate(pixels,x,y,offsets,own,coarse):
-    _,templates,xx,yy=model(own,coarse,not own and y<70)
-    xs=x+offsets[:,0,None]+xx.astype(int)
-    ys=y+offsets[:,1,None]+yy.astype(int)
-    samples=pixels[ys.clip(0,pixels.shape[0]-1),xs.clip(0,pixels.shape[1]-1)]
-    samples=samples.reshape(len(offsets),-1).astype(np.float32)
-    samples-=samples.mean(1,keepdims=True)
-    samples/=np.maximum(1,np.linalg.norm(samples,axis=1,keepdims=True))
-    return samples@templates.T
-
-
-def shifts(radius,step):
-    return np.mgrid[-radius:radius+1:step,-radius:radius+1:step].reshape(2,-1).T
-
-
-def locate(pixels,own,center):
-    troops={t["id"]:t for t in workshop.data()["troops"]}
-    ids=model(own,False)[0]
-    points=list(anchors(center,own))
-    offsets=shifts(40 if own else 32,4)
-    coarse=np.array([correlate(pixels,x,y,offsets,own,True).max(1) for x,y in points])
-    # A shared displacement prevents a random patch from moving a single tile.
-    origin=offsets[np.maximum(0,coarse-.45).sum(0).argmax()]
-    if coarse.max()<.48:
-        return [None]*8
-    fine=origin+shifts(6,1)
-    result=[]
-    for x,y in points:
-        scores=correlate(pixels,x,y,fine,own,False)
-        best=scores.max(axis=0)
-        first,second=np.argsort(best)[-2:][::-1]
-        if best[first]<(.65 if own else .55) or best[first]-best[second]<.055:
-            result.append(None)
-            continue
-        dx,dy=fine[scores[:,first].argmax()]
-        sx,sy=int(x+dx),int(y+dy)
-        # A round portrait always has a dark numeric plaque underneath.
-        if not own:
-            plaque=pixels[sy+67:sy+85,sx+6:sx+53].max(axis=2)
-            if plaque.size<600 or (plaque<60).mean()<.36 or (plaque>125).mean()<.022:
-                result.append(None)
-                continue
-        result.append(Stack(troops[ids[first]],sx,sy))
-    return result
-
-
 def glyph(pixels,threshold):
     y,x=np.where(pixels>threshold)
     if not len(x): return None
@@ -112,63 +46,31 @@ def digits():
                      for _,w,ink in shapes])
 
 
-def number(tile,own=False):
-    a=np.asarray(tile.convert("L"))
-    votes=[]
-    for threshold in ((85,95,105,115,125,135) if own else (105,130,155,182)):
-        on=(a>threshold).any(0)
-        if not own:
-            # Thin horizontal bridges can join neighbouring 4s.
-            for l,r in np.flatnonzero(np.diff(np.r_[False,on,False].astype(int))).reshape(-1,2):
-                if 20<=r-l<=30:
-                    mid=(l+r)//2
-                    col=mid-2+int((a[:,mid-2:mid+3]>threshold).sum(0).argmin())
-                    if (a[:,col]>threshold).sum()<=2: on[col]=False
-        edges=np.flatnonzero(np.diff(np.r_[False,on,False].astype(int)))
-        text=""
-        for left,right in edges.reshape(-1,2):
-            part=a[:,left:right]
-            y,_=np.where(part>threshold)
-            if y.max()-y.min()<5: continue
-            if right-left>16: break
-            if right-left<=4:
-                text+="1"
-                continue
-            score=(digits()@glyph(part,threshold)).reshape(2,10).max(0)
-            first,second=np.argsort(score)[-2:][::-1]
-            if score[first]<.43 or score[first]-score[second]<.055: break
-            text+=str(first)
-        else:
-            if re.fullmatch(r"[1-9][0-9]{0,3}",text): votes.append(int(text))
-    if votes:
-        best=max(votes,key=votes.count)
-        if votes.count(best)>=2 and votes.count(best)>len(votes)/2: return best
-    return None
-
-
-def read_counts(frame,stacks):
-    for i,s in enumerate(stacks):
-        if not s: continue
-        x,y,w,h=(41,80,45,20) if i<8 else (5,66,49,21)
-        s.count=number(frame.crop((s.x+x,s.y+y,s.x+x+w,s.y+y+h)),i<8)
+@lru_cache(None)
+def templates():
+    import base64,json
+    from lexicon import ASSETS
+    raw=json.loads((ASSETS/"troop-looks.json").read_text(encoding="utf8"))
+    data=bytearray(digits().astype("<f4").tobytes())
+    for kind in ("card","round"):
+        for t in raw.values():
+            for n in base64.b64decode(t[kind]):
+                data.extend((n>>4,n&15))
+    troops={t["id"]:t for t in workshop.data()["troops"]}
+    return [troops[k] for k in raw],bytes(data)
 
 
 def scan(img):
+    import strategy
     k=1 if abs(img.height-1440)<=2 else img.height/1440
     frame=img.convert("RGB")
-    if k!=1: frame=frame.resize((round(img.width/k),1440),Image.Resampling.BILINEAR)
-    pixels=np.asarray(frame.filter(ImageFilter.BoxBlur(1)))
-    center=frame.width/2
-    own=locate(pixels,True,center)
-    if not any(own): return None
-    enemy=locate(pixels,False,center)
-    if not any(enemy) and frame.width<2300:
-        # A cropped right edge can shift the apparent centre of a 16:9 board.
-        first=next((s.x-135*(i%4) for i,s in enumerate(own) if s),85)
-        enemy=locate(pixels,False,1280+first-85)
-    if not any(enemy): return None
-    read_counts(frame,own+enemy)
-    return own,enemy
+    if k!=1:
+        frame=frame.resize((round(img.width/k),1440),Image.Resampling.BILINEAR)
+    troops,models=templates()
+    pixels=frame.filter(ImageFilter.BoxBlur(1)).tobytes()+frame.convert("L").tobytes()+models
+    result=strategy.execute("army",dict(w=frame.width,h=frame.height,n=len(troops)),pixels)
+    if result:
+        return tuple([Stack(troops[r[0]],*r[1:]) if r else None for r in team] for team in result)
 
 
 def plan(own,enemy):
@@ -279,68 +181,123 @@ def draw(app,area,teams,order,stats=None):
         badge(30,164,t("?  Численность неизвестна","?  Unknown count"),theme.SOFT,16,"w")
 
 
-def request(app,temple_mode=False):
-    """Capture only the focused PoE client. Never click, place units or store the frame."""
+def controls(app,area,temple_mode):
+    from dashboard import button
+    import desktop,preferences,tkinter as tk
     from live_scan import game_rect
+    t=app.tr
+    _,x,y,w,h=area
+    win=tk.Toplevel(app.root,bg=theme.PANEL,padx=5,pady=4)
+    app.labels.strategy_bar=win
+    win.withdraw()
+    win.overrideredirect(True)
+    win.attributes("-topmost",True)
+    def refresh():
+        if game_rect()==area:
+            request(app,temple_mode)
+    button(win,t("Скан + расчёт","Scan + plan"),refresh,True)
+    if not temple_mode:
+        def caption():
+            return t("Авторасчёт · вкл","Simulation · on") if app.cfg["army_auto"] else t("Быстрый подбор","Quick plan")
+        def toggle():
+            app.cfg["army_auto"]=not app.cfg["army_auto"]
+            preferences.save(app.cfg)
+            refresh()
+        auto=button(win,caption(),toggle)
+        auto.config(fg=theme.MINT if app.cfg["army_auto"] else theme.INK)
+    else:
+        import temple
+        def cycle():
+            app.cfg["temple_goal"]=temple.next_goal(app.cfg["temple_goal"])
+            preferences.save(app.cfg)
+            refresh()
+        button(win,temple.title(t,app.cfg["temple_goal"]),cycle)
+    button(win,"×",app.hide)
+    win.update_idletasks()
+    left=x+(w-win.winfo_reqwidth()-18 if temple_mode else 18)
+    top=y+round(h*(.30 if temple_mode else .14))
+    win.geometry(f"+{left}+{top}")
+    desktop.transparent(win,False)
+    win.deiconify()
+    win.update_idletasks()
+    desktop.transparent(win,False)
+
+
+def request(app,temple_mode=False):
+    """One focused game window. Only one scan can be in flight, even after Esc."""
+    from live_scan import game_rect
+    import strategy,desktop,time
     area=game_rect()
     if not area or app._busy or app._scanning or app._stash_scanning or getattr(app,"_army_reading",False):
         return
     app.hide()
     token=object()
     app._army_job=token
-    app._army_reading=True
     if hasattr(app,"live"): app.live.pause()
     if hasattr(app,"watch"): app.watch.pause(1.5)
-
-    def expire(remaining):
-        if app._army_job is not token: return
-        if not remaining or game_rect()!=area:
+    stop=time.monotonic()+30
+    def tick():
+        if app._army_job is not token:return
+        if game_rect()!=area or time.monotonic()>stop:
             app.hide()
             return
-        app.root.after(200,lambda:expire(remaining-1))
-
-    def finish(teams,order,stats):
+        app.root.after(150,tick)
+    def finish(teams,order,stats,error):
         app._army_reading=False
-        if app._army_job is not token or game_rect()!=area: return
+        if app._army_job is not token:return
+        if game_rect()!=area:
+            app.hide()
+            return
+        if error:
+            app.hide()
+            app.show("Orb Price Vision",app.tr("Ошибка расчёта. См. vision.log.","Calculation failed. See vision.log."),auto_hide=True)
+            return
+        if not teams:
+            if temple_mode:
+                app.show(app.tr("Храм","Temple"),app.tr("Откройте пульт Храма и покажите все карты.","Open the Temple console with all cards visible."),auto_hide=True)
+            else:
+                app.show(app.tr("Армия","Army"),app.tr("Откройте поле перед боем. Нужны карточки и значки врага.","Open deployment with unit cards and enemy portraits visible."),auto_hide=True)
+            return
         if temple_mode:
             import temple
-            if not teams:
-                app.show("Temple Boss Rush",app.tr("Откройте консоль Храма и покажите все карты.","Open the Temple console with all cards visible."),auto_hide=True)
-                return
             app.temple_seen=teams
+            app.temple_draft=copy_state=copy.deepcopy(teams)
+            update=getattr(app,"update_temple",None)
+            if update:update(copy_state,order)
             temple.draw(app,area,teams,order)
-            expire(150)
-        elif teams:
-            draw(app,area,teams,order,stats)
-            expire(150)
         else:
-            app.show(app.tr("Армия","Army"),app.tr(
-                "Не удалось прочитать поле. Откройте расстановку до боя.\nНужны карточки слева внизу и значки противника.",
-                "Open deployment before battle. Keep the bottom-left\ncards and the enemy portraits visible."),auto_hide=True)
-
+            draw(app,area,teams,order,stats)
+        controls(app,area,temple_mode)
+        app.root.after(150,tick)
     def worker():
         teams=order=stats=None
+        error=False
         try:
             if app._army_job is token and game_rect()==area:
                 _,x,y,w,h=area
-                frame=ImageGrab.grab(bbox=(x,y,x+w,y+h),all_screens=True,include_layered_windows=False)
+                box=x,y,x+w,y+h
+                with desktop.hidden_from_capture(box):
+                    frame=ImageGrab.grab(bbox=box,all_screens=True,include_layered_windows=False)
                 if game_rect()==area and app._army_job is token:
-                    import strategy
                     if temple_mode:
-                        seen=strategy.scan(frame)
-                        if seen:
-                            order=strategy.route(seen)
-                            teams=seen
+                        import temple
+                        teams=strategy.scan(frame)
+                        if teams:
+                            temple.configure(app,teams)
+                            order=strategy.route(teams)
                     else:
                         teams=scan(frame)
                         if teams:
-                            order=plan(*teams)
-                            if all(s and s.count for s in sum(teams,[])):
+                            if app.cfg["army_auto"] and all(s and s.count for s in sum(teams,[])):
                                 stats=strategy.battle(teams)
                                 order=stats["order"]
+                            else:
+                                order=plan(*teams)
         except Exception:
-            teams=None
+            error=True
             logging.exception("Temple analysis" if temple_mode else "Army analysis")
-        app.root.after(0,lambda:finish(teams,order,stats))
-
-    app.root.after(85,lambda:threading.Thread(target=worker,daemon=True,name="opv-army").start())
+        app.root.after(0,lambda:finish(teams,order,stats,error))
+    def launch():
+        app._army_reading=True
+        app.root.after(85,lambda:threading.Thread(target=worker,daemon=True,name="opv-strategy").start())
+    launch()

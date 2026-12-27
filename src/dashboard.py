@@ -193,7 +193,7 @@ class Dashboard:
             b.config(anchor="w",compound="left",pady=3,font=("Segoe UI Semibold",10))
             b.bind("<Enter>",lambda e:e.widget.config(bg=theme.HOVER,fg=theme.INK))
             b.bind("<Leave>",lambda e,i=i:self.highlight(i))
-        label(side,"  v2.0.2    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
+        label(side,"  v2.1.0    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
         button(side,t("В трей","To tray"),self.to_tray,side="bottom",fill="x",padx=12)
         button(side,t("Горячие клавиши","Hotkeys"),self.settings_panel,side="bottom",fill="x",padx=12,pady=8)
         self.host=tk.Frame(self.win,bg=theme.BG)
@@ -266,7 +266,7 @@ class Dashboard:
             top=row(card,padx=12,pady=(2,0))
             tk.Checkbutton(top,text=t(*title),variable=on,command=lambda key=key,on=on:self.set_module(key,on.get()),bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,
                            activebackground=theme.PANEL,activeforeground=theme.ACCENT,font=("Segoe UI",11,"bold"),pady=0).pack(side="left")
-            label(top,self.local(display_hotkey(self.hotkeys[hotkey])) if hotkey else t("на вкладке «Обмен»","on the Exchange page") if key=="deals" else t("само, раз в 1,5 с","automatic, every 1.5 s"),10,theme.ACCENT,True,side="right")
+            label(top,self.local(display_hotkey(self.hotkeys[hotkey])) if hotkey else t("на вкладке «Обмен»","on the Exchange page") if key=="deals" else display_hotkey(self.hotkeys["hotkey_scan"]),10,theme.ACCENT,True,side="right")
             label(card,t(*about),9,theme.SOFT,padx=(38,12),pady=(0,4)).config(wraplength=max(400,self.win.winfo_width()-310))
 
     def league_title(self,league):
@@ -434,7 +434,7 @@ class Dashboard:
             for part in (tile,*tile.winfo_children()):
                 part.bind("<Button-1>",lambda e:self.settings_panel())
         auto=[t(*names) for key,names in (("live_ritual",("Дары","Favours")),("live_runes",("рунотворческие комбинации","Runeshape"))) if self.cfg[key]]
-        label(m,t("Автоскан • ","Auto-scan • ")+t(" и "," and ").join(auto)+t(" каждые 1,5 с в активной игре"," every 1.5 s while the game is active") if auto else t("Автоскан отключён","Auto-scan disabled"),9,theme.SOFT,pady=10)
+        label(m,display_hotkey(self.hotkeys["hotkey_scan"])+" · "+t(" и "," and ").join(auto)+t(" · один кадр"," · one frame") if auto else t("Скан наград отключён","Reward scan disabled"),9,theme.SOFT,pady=10)
 
     def table(self, headers):
         box = tk.Frame(self.main,bg=theme.BG)
@@ -640,6 +640,9 @@ class Dashboard:
     def deals_page(self):
         """Best currency to buy or sell one item; asks poe.ninja only about the item the player picks."""
         t,m,n=self.tr,self.main,self.ninja
+        if not self.cfg["deals"]:
+            button(row(m),t("Включить обмен","Enable exchange"),lambda:(self.set_module("deals",True),self.render()),True)
+            return
         label(m,t("Выберите предмет: программа сравнит, за какую валюту его дешевле купить и выгоднее продать.","Pick an item to see which currency buys it cheapest and sells it best."),9,theme.SOFT,pady=(0,8))
         query=tk.StringVar()
         bar=row(m)
@@ -978,7 +981,7 @@ class Dashboard:
             ("show_scan_panel",t("Сводка сканирования","Scan summary")),("stash_labels",t("Подписи цен","Price labels")),
             ("currency_icons",t("Иконки сфер вместо текста в игре","Orb icons instead of text in game")),
             ("stash_labels_unrecognized",t("Отмечать неизвестные","Mark unknown items")),("network",t("Сеть и цены poe.ninja","Network and poe.ninja prices")),
-            ("guest_trade",t("Ctrl+E · Автопоиск на рынке","Ctrl+E · Auto-search trade"))]):
+            ("guest_trade",t("Alt+E · Автопоиск на рынке","Alt+E · Auto-search trade"))]):
             v=variables[k]=tk.BooleanVar(value=c[k])
             tk.Checkbutton(options,text=title,variable=v,bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,activebackground=theme.PANEL,
                            activeforeground=theme.ACCENT,font=("Segoe UI",10)).grid(row=i//2,column=i%2,sticky="w",padx=12,pady=1)
@@ -1049,7 +1052,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","2.0.2   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","2.1.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:

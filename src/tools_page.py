@@ -16,7 +16,7 @@ class Tools:
         self.body=tk.Frame(app.main,bg=theme.BG)
         self.tabs=row(app.main,pady=(0,12))
         self.body.pack(fill="both",expand=True)
-        self.views=[(t("Армия","Army"),self.army),(t("Храм · путь к Атзири","Temple Boss Rush"),lambda:temple.page(self))]
+        self.views=[(t("Армия","Army"),self.army),(t("Храм Атзири","Atziri’s Temple"),lambda:temple.page(self))]
         self.open(getattr(app,"last_tool",0))
 
     def open(self,index):
@@ -55,6 +55,14 @@ class Tools:
         label(self.body,t(f"{key} в игре  ·  Откройте поле перед боем. Совместите номера карточек и позиций.",
                           f"{key} in game  ·  Open the deployment board. Match card numbers to positions."),
               10,theme.ACCENT,True,pady=(0,8))
+        import preferences
+        auto=tk.BooleanVar(value=self.app.cfg["army_auto"])
+        def toggle():
+            self.app.cfg["army_auto"]=auto.get()
+            preferences.save(self.app.cfg)
+        tk.Checkbutton(self.body,text=t("Автоматически моделировать бой после каждого скана","Simulate combat automatically after each scan"),
+            variable=auto,command=toggle,bg=theme.BG,fg=theme.INK,activeforeground=theme.ACCENT,activebackground=theme.BG,
+            selectcolor=theme.FIELD,font=("Segoe UI",10)).pack(anchor="w",pady=(0,8))
         troops=sorted(w.data()["troops"],key=troop_name)
         names=[troop_name(a) for a in troops]
         self.hint(t("Выберите противника или выделите один портрет на снимке. Сравнение при равном темпе атак.",

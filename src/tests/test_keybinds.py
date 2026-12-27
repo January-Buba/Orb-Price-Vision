@@ -51,7 +51,7 @@ def test_sanitize_defaults_and_invalid():
     # Invalid hand-edited value -> default + problem, no crash.
     hotkeys, problems = overlay.sanitize_hotkeys(
         {"hotkey_price_check": "banana!!", "hotkey_scan": None})
-    assert hotkeys["hotkey_price_check"] == "ctrl+e"
+    assert hotkeys["hotkey_price_check"] == "alt+e"
     assert hotkeys["hotkey_scan"] == "ctrl+f"
     assert len(problems) == 2
     # Intentional unbind respected.

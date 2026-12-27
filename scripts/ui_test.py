@@ -199,6 +199,20 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     app._trade_view.browse(6)
     app.root.update()
     app.hide()
+    tablet=TradeHUD(app,parse_item('Класс предмета: Плитки\nРедкость: Редкий\nЖуткая печать\nПлитка Бездны\n--------\nУровень предмета: 80\n--------\nДобавляет Бездны на карту\nОсталось зарядов - 5\n--------\n17% увеличение редкости монстров на карте\n10% увеличение эффективности монстров\nБездны на карте с увеличенным на 15% шансом могут привести к Глубинам Бездны\nБездны на карте порождают увеличенное на 25% количество монстров\n'))
+    tablet.open()
+    app.root.update()
+    import base64,gzip,json
+    for mode,count in (("quick",3),("exact",4),("broad",2)):
+        tablet.choose_profile(mode)
+        app.root.update()
+        assert len(tablet.selected)==count
+        tablet.open_site()
+        token=browser.call_args.args[0].split("/")[-1]
+        opts=json.loads(gzip.decompress(base64.urlsafe_b64decode(token+"===")))
+        assert len(opts["stats"][0]["filters"])==count
+    assert lookup.call_count==2
+    app.hide()
 app.game_active=lambda:False
 app.cfg.update(original)
 app.win.deiconify()
@@ -213,7 +227,7 @@ def controls(parent):
             yield child
         yield from controls(child)
 switches=list(controls(app.main))
-assert len(switches)==len(modules.MODULES)==5
+assert len(switches)==len(modules.MODULES)==6
 for switch,(key,*_) in zip(switches,modules.MODULES):
     previous=app.cfg[key]
     switch.invoke()

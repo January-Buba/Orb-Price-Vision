@@ -63,7 +63,7 @@ LOOT_PATH = APP_DIR / "loot_session.json"
 
 DEFAULT_CONFIG = {
     "league": "Conquerors of Wraeclast",
-    "hotkey_price_check": "ctrl+e",
+    "hotkey_price_check": "alt+e",
     "hotkey_scan": "ctrl+f",
     "hotkey_currency": "f6",
     "hotkey_expedition": "shift+f7",
@@ -1324,6 +1324,9 @@ class LabelOverlay:
             print(f"[labels] FAILED to draw labels: {e!r}")
 
     def hide(self):
+        if getattr(self,"strategy_bar",None) is not None:
+            self.strategy_bar.destroy()
+            self.strategy_bar=None
         self.pill_rects = []
         self._geom = None
         if self.bar is not None:
@@ -1338,7 +1341,7 @@ class LootTracker:
     """Session + per-map log of items Pierre price-checked.
 
     Deliberately NOT automatic drop detection (constant OCR is
-    ToS-gray and unreliable): items land here via Ctrl+E price
+    ToS-gray and unreliable): items land here via Alt+E price
     checks. Shift+F11 (or the panel button) closes the current
     map and starts the next, so div/hour and per-map totals are
     real. Ctrl+F scans stay display-only (logging whole
@@ -1479,7 +1482,7 @@ def loot_lines(loot: LootTracker, rates: dict,
         lines.append(f"[#{e.get('map', 1)}] {item_title(e['name']):<34} "
                      f"{format_price(e['divine'], rates):>10}")
     if not loot.entries:
-        lines.append("Nothing yet — Ctrl+E items and they land here.")
+        lines.append("Nothing yet — Alt+E items and they land here.")
     lines.append("")
     hk = hotkeys or HOTKEY_DEFAULTS
     lines.append(f"{display_hotkey(hk['hotkey_loot_new_map'])} / button: "
@@ -1761,6 +1764,7 @@ class Overlay:
         results: arms click-to-hide (+ opt-in timeout timer).
         Any other panel (progress, price check, categories) disarms,
         so a stale scan timer never hides an unrelated panel."""
+        if getattr(self,"_army_job",None) is not None: self.labels.hide()
         self._army_job=None
         self._trade_view=trade_view
         def _do():
@@ -1913,6 +1917,20 @@ class Overlay:
             return
         if self._busy:
             return
+        # Do not let a held Alt change the meaning of the game's copy shortcut.
+        if ctypes.windll.user32.GetAsyncKeyState(0x12) & 0x8000:
+            self._busy=True
+            def ready(left=40):
+                if not self.game_active() or left<=0:
+                    self._busy=False
+                elif ctypes.windll.user32.GetAsyncKeyState(0x12) & 0x8000:
+                    self.root.after(25,lambda:ready(left-1))
+                else:
+                    self._busy=False
+                    self.price_check()
+            self.root.after(25,ready)
+            return
+        self.hide()
         self._trade_view=None
         before = ctypes.windll.user32.GetClipboardSequenceNumber()
         # Windows physical Ctrl+C, independent of the current keyboard layout.
@@ -2160,6 +2178,8 @@ class Overlay:
             except ScanUnavailable as e:
                 self.show("Smart scan unavailable", str(e),
                           auto_hide=True)
+                return
+            if hasattr(self,"live") and self.live.frame(img):
                 return
             if getattr(self, "_templates", False) is None and hasattr(self, "tr"):
                 self.show("Orb Price Vision", self.tr("Распознаю предметы… При первом запуске может потребоваться загрузка значков.", "Recognizing items… The first scan may require an icon download."))
@@ -2524,7 +2544,7 @@ class Overlay:
                 body = ("Nothing priced found on screen.\n\n"
                         "Ctrl+F auto-detects stash / reward / printed "
                         "windows. Gear rewards aren't icon-priced — "
-                        "hover + Ctrl+E for those.")
+                        "hover + Alt+E for those.")
                 pill = [(img.width // 2, img.height - 40,
                          "Nothing priced found")]
                 self._show_scan_results([], [], pill,
@@ -2554,7 +2574,7 @@ class Overlay:
                          f"  •  {len(matches)} items")
             if icon_result and icon_result["unmatched_cells"]:
                 lines.append(f"{icon_result['unmatched_cells']} reward "
-                             "icons unrecognized (gear — Ctrl+E to price)")
+                             "icons unrecognized (gear — Alt+E to price)")
             lines.append(f"League: {self.league_title(self.cfg['league'])}  •  poe.ninja prices")
             # Price labels on the reward icons themselves — the core
             # deliverable: glance at the grid, grab the starred one.
@@ -2784,7 +2804,7 @@ class Overlay:
             lines.append("")
             lines.append(f"Combined total: "
                          f"{format_total_price(combined, ninja.rates)} • {mode}")
-            lines.append("Estimate only — Ctrl+E anything valuable to confirm.")
+            lines.append("Estimate only — Alt+E anything valuable to confirm.")
             priced = (len(result["matches"]) if result else 0) \
                 + (len(inv_result["matches"]) if inv_result else 0)
             self._last_stash_suspicious = stash_result_suspicious(

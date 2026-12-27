@@ -16,7 +16,9 @@ def over(slots,limit,rates):
     if not least:
         return slots
     unit=per_divine(currency,rates)
-    return [s for s in slots if s.get("unit_value") is not None and round(s["total"]*unit,2)>=least]
+    import strategy
+    values=[s["total"]*unit if s.get("unit_value") is not None else None for s in slots]
+    return [slots[i] for i in strategy.execute("floor",dict(values=values,min=least))]
 
 
 def specs(slots,rates,changes,cfg):

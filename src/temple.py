@@ -1,15 +1,13 @@
-"""Temple Boss Rush. Manual corrections and a one-shot, click-through game overlay."""
+"""Temple planning. Manual corrections and a one-shot, click-through game overlay."""
 import copy
-import threading
 import tkinter as tk
-import logging
 from PIL import ImageTk
 import strategy
 import theme
 from overlay import display_hotkey
 
 NAMES={
-"path":"Дорога","architect":"Архитектор","key":"Зал королевского доступа","atziri":"Атзири",
+"path":"Дорога","architect":"Архитектор","key":"Ключница","atziri":"Атзири",
 "garrison":"Гарнизон","commander":"Командир","armoury":"Арсенал","smithy":"Кузница",
 "golem":"Мастерская големов","generator":"Генератор","thaumaturge":"Тауматург",
 "alchemy":"Лаборатория алхимика","corruption":"Зал осквернения","sacrificial":"Жертвенный зал",
@@ -38,141 +36,326 @@ def name(t,k):
     return t(NAMES.get(k,k),EN.get(k,k.title()))
 
 
-def lines(t,s,result):
-    aim=next((a for a in result["aims"] if not a["connected"]),result["aims"][-1])
-    out=[t("Цель","Target")+"  ·  "+name(t,aim["what"])+"   "+cell(aim["cell"])]
-    if s["unclear"] or s["unsure"]:
-        out.append(t("Проверьте клетки и карты","Check cells and cards")+f'  ·  {len(s["unclear"])} / {s["unsure"]}')
-    for j,c in enumerate(result["steps"],1):
-        out.append(f'{j}   {cell(c["i"])}   {name(t,c["k"])}   ·   №{c["n"]+1}')
-    if not result["steps"]:
-        out.append(t("Нет доступных ходов","No available moves") if s["hand"] else t("Добавьте карты","Add cards"))
-    return out
+GOALS=("rush","farm","money")
+TIERS=("","I","II","III","IV")
+BONUSES=("Размер групп","Сила редких","Гуманоиды","Редкость сундуков","Конструкты","Опыт","Сила уникальных","Редкие монстры","Магические монстры","Редкость","Моды редких","Редкие сундуки")
+EN_BONUSES=("Pack size","Rare power","Humanoids","Chest rarity","Constructs","Experience","Unique power","Rares","Magic","Rarity","Rare mods","Rare chests")
+DIRECTIONS=((1,-1),(1,1),(-1,1),(-1,-1))
+DEVICES=("Crystallised Corruption","Core Destabiliser","Architect's Orb","Vaal Cultivation Orb")
+
+
+def title(t,goal):
+    return t(("Босс-раш","Свободный фарм","Ценные комнаты"),("Boss rush","Free farming","Valuable rooms"))[GOALS.index(goal)]
+
+
+def next_goal(k):
+    return GOALS[(GOALS.index(k)+1)%3]
+
+
+def configure(app,s):
+    s["goal"]=app.cfg["temple_goal"]
+    p=app.ninja._cache
+    s["prices"]={k:p.to_exalted(p.lookup(k)) for k in DEVICES if p and p.league==app.cfg["league"] and p.lookup(k)}
+
+
+def objective(t,s,r):
+    goal=s.get("goal","rush")
+    if goal=="farm":return t("Улучшения комнат и бонусы Храма","Room upgrades and Temple bonuses")
+    if goal=="money":
+        n=len(s.get("prices",{}))
+        return t("Уровень III · котировки ","Tier III · priced ")+f"{n}/4"+(t(" · остальные оценочно"," · estimates for others") if n<4 else "")
+    if "key" in s["board"]:
+        index=1 if r["aims"][0]["connected"] else 0
+    elif any(c["k"]=="key" for c in s["hand"]):
+        return t("Поставьте ключницу у дороги к E1","Place Royal Access by the road to E1")
+    elif "architect" in s["board"]:
+        if r["aims"][0]["connected"]:return t("Победите Архитектора и заберите ключницу","Defeat the Architect and get Royal Access")
+        index=0
+    else:
+        return t("Укажите Архитектора или ключницу","Mark the Architect or Royal Access")
+    a=r["aims"][index]
+    return name(t,a["what"])+"  ·  "+cell(a["cell"])+"  ·  "+(t("путь открыт","connected") if a["connected"] else t("осталось ","gap ")+str(a["gap"]) if a["gap"]<99 else t("нет пути","blocked"))
+
+
+def symbol(c,x,y,k,size,exits=15):
+    if k=="path":
+        for i,(dx,dy) in enumerate(DIRECTIONS):
+            if exits&(1<<i):
+                c.create_line(x,y,x+dx*size*.43,y+dy*size*.43,fill=theme.ACCENT,width=max(2,size*.16),capstyle="round")
+        c.create_oval(x-3,y-3,x+3,y+3,fill=theme.MINT,outline="")
+    elif k in strategy.icons():
+        if not hasattr(c,"temple_art"):c.temple_art={}
+        if (k,size) not in c.temple_art:
+            c.temple_art[k,size]=ImageTk.PhotoImage(strategy.icon(k).resize((size,size)),master=c)
+        c.create_image(x,y,image=c.temple_art[k,size])
+    else:
+        c.create_text(x,y,text="?",fill=theme.SOFT)
 
 
 def draw(app,area,s,result):
     _,x,y,w,h=area
     labels=app.labels
     labels.live_geometry=x,y,w,h
-    try:
-        labels.draw([])
-    finally:
-        del labels.live_geometry
+    try:labels.draw([])
+    finally:del labels.live_geometry
     c=labels.canvas
-    scale=h/1440
+    scale=max(.68,h/1440)
     def tag(x,y,text,color,anchor="center"):
-        item=c.create_text(x,y,text=text,fill=color,anchor=anchor,font=("Segoe UI",-max(11,round(18*scale)),"bold"))
+        item=c.create_text(x,y,text=text,fill=color,anchor=anchor,font=("Segoe UI",-round(18*scale),"bold"))
         l,u,r,b=c.bbox(item)
-        box=c.create_rectangle(l-6,u-4,r+6,b+4,outline=color,fill=theme.PANEL)
+        box=c.create_rectangle(l-5,u-3,r+5,b+3,outline=color,fill=theme.PANEL)
         c.tag_lower(box,item)
-    for n,line in enumerate(lines(app.tr,s,result)):
-        tag(w-24,30+n*max(26,38*scale),line,theme.ACCENT if not n else theme.INK,"e")
+    left=w-round(410*scale)
+    tag(left,26*scale,objective(app.tr,s,result),theme.ACCENT,"w")
     for j,step in enumerate(result["steps"],1):
+        cy=(33+j*43)*scale
+        card=s["hand"][step["n"]]
+        symbol(c,left+13*scale,cy,step["k"],round(36*scale),card.get("exits",15))
+        tag(left+42*scale,cy,f'{j}   {cell(step["i"])}   {name(app.tr,step["k"])}   ·   №{step["n"]+1}',theme.INK,"w")
         px,py=s["spots"][step["i"]]
-        tag(px*w,py*h,str(j),theme.MINT)
+        symbol(c,px*w,py*h,step["k"],round(43*scale),card.get("exits",15))
+        tag(px*w-21*scale,py*h-16*scale,str(j),theme.MINT)
+    if s["unclear"] or s["unsure"] or not result["steps"]:
+        tag(left,338*scale,app.tr("Проверьте карты в «Инструментах»","Check cards in Tools"),theme.SOFT,"w")
 
 
 def page(tools):
     from tkinter import ttk
     from dashboard import label,button,row
+    import preferences
     app,t=tools.app,tools.t
+    s=copy.deepcopy(getattr(app,"temple_draft",getattr(app,"temple_seen",empty())))
+    history=[]
+    current={}
+    selected=None
+    editing=not bool(s["hand"])
+    bar=row(tools.body,pady=(0,7))
+    modes={}
+    def mode(k):
+        app.cfg["temple_goal"]=k
+        preferences.save(app.cfg)
+        refresh()
+    for k in GOALS:
+        modes[k]=button(bar,title(t,k),lambda k=k:mode(k))
     key=display_hotkey(app.hotkeys["hotkey_temple"])
-    tools.hint(key+t(" в игре  ·  Откройте консоль Храма. Номера на поле показывают порядок ходов.",
-                     " in game  ·  Open the Temple console. Numbers show move order."))
-    s=copy.deepcopy(getattr(app,"temple_seen",empty()))
-    body=tk.Frame(tools.body,bg=theme.PANEL)
-    body.pack(fill="both",expand=True)
-    controls=tk.Frame(body,bg=theme.PANEL)
-    controls.pack(side="right",fill="y",padx=14,pady=10)
-    c=tools.temple_canvas=tk.Canvas(body,width=180,height=180,bg=theme.PANEL,highlightthickness=0)
-    c.pack(fill="both",expand=True,side="left")
-    label(controls,t("Карты и комнаты","Cards and rooms"),12,theme.ACCENT,True)
-    options=[k for k in NAMES if k!="atziri"]
-    pick=ttk.Combobox(controls,state="readonly",values=[name(t,k) for k in options],width=31)
-    pick.pack(pady=7)
+    label(bar,key+t("  ·  Скан в игре","  ·  Scan in game"),10,theme.MINT,True,side="right")
+    foot=row(tools.body,side="bottom",pady=(6,0))
+    button(foot,t("Последний скан","Last scan"),lambda:load(getattr(app,"temple_seen",s)))
+    button(foot,t("Отменить ход","Undo"),lambda:undo())
+    button(foot,t("Новый храм","New temple"),lambda:load(empty()))
+    note=label(foot,"",9,theme.SOFT,side="right")
+    panel=tk.Frame(tools.body,bg=theme.PANEL)
+    panel.pack(fill="both",expand=True)
+    controls=tk.Frame(panel,bg=theme.PANEL)
+    controls.pack(side="right",fill="y",pady=8,padx=10)
+    c=tools.temple_canvas=tk.Canvas(panel,width=160,height=160,bg=theme.PANEL,highlightthickness=0)
+    c.pack(fill="both",expand=True,padx=4,pady=4)
+    goal=label(controls,"",10,theme.ACCENT,True,pady=4)
+    goal.config(wraplength=322)
+    tabs=row(controls,pady=4)
+    edit=button(tabs,t("1. Храм","1. Temple"),lambda:select(None,True))
+    use=button(tabs,t("2. Карты","2. Cards"),lambda:select(0,False))
+    actions=row(controls,pady=5)
+    keys=[k for k in NAMES if k not in ("atziri","reward")]
+    pick=ttk.Combobox(actions,values=[name(t,k)for k in keys],state="readonly",width=21)
+    pick.pack(side="left",padx=(0,6))
     pick.current(0)
-    actions=row(controls)
-    hand=label(controls,"",9,theme.SOFT,pady=6)
-    hand.config(wraplength=285)
-    info=label(controls,"",10,theme.MINT,pady=6)
-    info.config(wraplength=305)
-    tools.hint(t("ЛКМ ставит выбранную комнату, ПКМ убирает. Вход E9. Выход E1. Карты добавляйте сверху вниз.",
-                 "Left click places a room, right click clears it. Entrance E9. Exit E1. Add cards top to bottom."))
+    button(actions,t("+ Карта","+ Card"),lambda:add())
+    hand=tk.Canvas(controls,width=312,height=64,bg=theme.SIDE,highlightthickness=0)
+    hand.pack(fill="x",pady=4)
+    caption=label(controls,"",11,theme.MINT,True,pady=3)
+    caption.config(wraplength=310)
+    text=tk.Text(controls,width=36,height=6,bg=theme.PANEL,fg=theme.INK,wrap="word",relief="flat",
+                 font=("Segoe UI",10),spacing3=4,highlightthickness=0)
+    text.pack(fill="both",expand=True)
+    text.tag_config("accent",foreground=theme.ACCENT,font=("Segoe UI",10,"bold"))
     centers={}
-    images={}
-    current=[]
+    def highlight(b,yes):
+        b.config(bg=theme.ACCENT if yes else theme.FIELD,fg=theme.BG if yes else theme.INK)
+    def step_of(n):
+        return next(((j,step)for j,step in enumerate(current["steps"],1) if step["n"]==n),(None,None))
+    def options():
+        return [] if editing or selected is None else current["choices"][selected]
     def paint(*args):
+        if not current:return
         c.delete("all")
+        hand.delete("all")
         w,h=c.winfo_width(),c.winfo_height()
-        d=max(1,min(w/20,h/18))
-        radius=d*.94
-        for i,k in enumerate(s["board"]):
+        d=max(1,min(w/20,h/20))
+        radius=d*.96
+        places={o["i"]:j for j,o in enumerate(options())}
+        planned={a["i"]:(j,a) for j,a in enumerate(current["steps"],1)}
+        for i in range(81):
             a,b=i%9-4,i//9-4
-            x,y=centers[i]=(w/2+(a-b)*d,h/2+(a+b)*d)
-            active=i in current
-            border=theme.MINT if active else theme.ACCENT if k else theme.SELECT
-            c.create_polygon(x-radius,y,x,y-radius,x+radius,y,x,y+radius,outline=border,fill=theme.SELECT if k else theme.BG)
-            text=str(current.index(i)+1) if active else "?" if i in s["unclear"] else cell(i)
-            if k in strategy.icons() and not active and d>=14:
-                size=int(1.38*d)
-                if (k,size) not in images:
-                    images[k,size]=ImageTk.PhotoImage(strategy.icon(k).resize((size,size)))
-                c.create_image(x,y,image=images[k,size])
+            centers[i]=(w/2+(a-b)*d,h/2+(a+b)*d)
+        for i,k in enumerate(current["kind"]):
+            x,y=centers[i]
+            rank=places.get(i)
+            best=rank==0
+            border=theme.MINT if best else theme.ACCENT if rank is not None or k else theme.SELECT
+            c.create_polygon(x-radius,y,x,y-radius,x+radius,y,x,y+radius,outline=border,
+                fill=theme.SELECT if k or best else theme.BG,width=2 if best else 1,dash=(3,2) if rank is not None and not best else ())
+            if k:
+                symbol(c,x,y,k,max(10,int(1.43*d)),s["exits"].get(str(i),15))
+                if k!="path" and current["tier"][i]:
+                    c.create_text(x+d*.5,y+d*.37,text=TIERS[current["tier"][i]],fill=theme.MINT,font=("Segoe UI",-max(9,int(.48*d)),"bold"))
+            elif i in s["unclear"]:
+                c.create_text(x,y,text="?",fill=theme.SOFT)
+            elif i in planned and not editing:
+                n,a=planned[i]
+                symbol(c,x,y,a["k"],max(10,int(1.22*d)),s["hand"][a["n"]].get("exits",15))
+                c.create_oval(x-d*.83,y-d*.8,x-d*.1,y-d*.07,fill=theme.ACCENT,outline="")
+                c.create_text(x-d*.47,y-d*.44,text=str(n),fill=theme.BG,font=("Segoe UI",-max(9,int(.5*d)),"bold"))
+            elif rank is not None or editing or i==4:
+                c.create_text(x,y,text=cell(i),fill=theme.MINT if best else theme.SOFT,font=("Segoe UI",-max(8,int(d*.48)),"bold"))
+        x,y=centers[4]
+        symbol(c,x+d,y-d,"atziri",max(10,int(1.65*d)))
+        x,y=centers[76]
+        c.create_oval(x-d*1.35,y+d*.65,x-d*.65,y+d*1.35,fill=theme.MINT,outline="")
+        for j in range(6):
+            x=26+j*52
+            hand.create_rectangle(x-24,6,x+24,57,fill=theme.SELECT if j==selected else theme.PANEL,
+                                  outline=theme.ACCENT if j==selected else theme.LINE)
+            if j<len(s["hand"]):
+                v=s["hand"][j]
+                symbol(hand,x,32,v["k"],38,v.get("exits",15))
+                order,_=step_of(j)
+                if order:hand.create_text(x-17,14,text=str(order),fill=theme.MINT,font=("Segoe UI",10,"bold"))
+            else:hand.create_text(x,32,text="+",fill=theme.SOFT)
+    def details(i=None):
+        if not current:return
+        text.config(state="normal")
+        text.delete("1.0","end")
+        def line(value,accent=False):
+            text.insert("end",value+"\n","accent" if accent else "")
+        if editing or selected is None:
+            caption.config(text=name(t,keys[pick.current()]))
+            line(t("ЛКМ ставит комнату, ПКМ убирает. Повторный клик меняет уровень.","Left click sets a room, right click clears it. Click again to change tier."))
+            line(t("Добавляйте карты сверху вниз. ПКМ на карте удаляет её.","Add cards from top to bottom. Right click a card to remove it."))
+        else:
+            card=s["hand"][selected]
+            opts=options()
+            choice=next((x for x in opts if x["i"]==i),opts[0] if opts else None)
+            caption.config(text=name(t,card["k"])+("  ·  "+TIERS[choice["tier"]] if choice else ""))
+            if not opts:
+                line(t("Сейчас нет допустимых клеток. Сначала сделайте предыдущие ходы.","No valid cells yet. Play earlier steps first."))
             else:
-                c.create_text(x,y,text=text,fill=theme.MINT if active else theme.INK if k else theme.SOFT,
-                              font=("Segoe UI",-max(8,int(d*.52)),"bold"))
-    c.bind("<Configure>",paint)
-    generation=0
-    def refresh():
-        nonlocal generation
-        generation+=1
-        current.clear()
+                line(t("Лучшее сейчас","Best now")+"  ·  "+cell(opts[0]["i"])+
+                     (t("     Ещё ","     Also ")+", ".join(cell(x["i"]) for x in opts[1:4]) if len(opts)>1 else ""),True)
+                if i is not None and choice["i"]==i:line(t("Просмотр","Preview")+"  ·  "+cell(i))
+                if not choice["connected"]:line(t("Комната пока не соединена с входом","Not connected to entrance yet"))
+                if choice["lit"]:line(t("В радиусе генератора","Within generator range"))
+                for j,a,b,k in choice["ups"]:line(f"{cell(j)}  {name(t,k)}  {TIERS[a]} → {TIERS[b]}")
+                for label,a,b in zip(t(BONUSES,EN_BONUSES),current["bonus"],choice["after"]):
+                    if a!=b:line(f"{label}   {a}% → {b}%")
+                line(t("ЛКМ ставит карту в подсвеченную клетку.","Click a highlighted cell to place this card."))
+        if current["steps"]:
+            line(t("Порядок для всей руки","Plan for all cards"),True)
+            for j,a in enumerate(current["steps"],1):
+                line(f'{j}   {cell(a["i"])}   {name(t,a["k"])}   ·   №{a["n"]+1}')
+        if s["goal"]=="rush":
+            line(t("Архитектор → ключница → Атзири","Architect → Royal Access → Atziri"),True)
+        text.config(state="disabled")
+    def select(n,mode=False):
+        nonlocal editing,selected
+        editing=mode
+        selected=n if n is not None and n<len(s["hand"]) else None
+        highlight(edit,editing)
+        highlight(use,not editing)
         paint()
-        hand.config(text="   ".join(f'{i+1} {name(t,v["k"])}' for i,v in enumerate(s["hand"])) or t("До 6 карт","Up to 6 cards"))
-        info.config(text=t("Нажмите «Маршрут»","Press Plan"))
-    def click(e):
+        details()
+    def remember():
+        history.append(copy.deepcopy(s))
+        del history[:-40]
+    def refresh(result=None):
+        nonlocal current
+        configure(app,s)
+        current=result or strategy.route(s)
+        s["more"]=current["more"]
+        app.temple_draft=copy.deepcopy(s)
+        for k,b in modes.items():highlight(b,k==s["goal"])
+        goal.config(text=objective(t,s,current))
+        problems=len(s["unclear"])+s["unsure"]
+        note.config(text=(t("Проверить","Verify")+f" · {problems}") if problems else
+                    t("Комнат и дорог","Rooms and paths")+f' · {sum(bool(v)for v in s["board"])}   /   '+t("Карт","Cards")+f' · {len(s["hand"])}/6')
+        select(None if editing else (current["steps"][0]["n"] if current["steps"] else 0),editing)
+    def load(data,result=None):
+        nonlocal editing,s
+        if not c.winfo_exists():return
+        remember()
+        s=copy.deepcopy(data)
+        editing=not bool(s["hand"])
+        refresh(result)
+    app.update_temple=load
+    def undo():
+        nonlocal s,editing
+        if history:
+            s=history.pop()
+            editing=not s["hand"]
+            refresh()
+    def add():
+        nonlocal editing
+        k=keys[pick.current()]
+        if len(s["hand"])==6 or k in ("architect","legion","transcendent"):
+            note.config(text=t("Эту карту нельзя добавить","Cannot add this card"))
+            return
+        remember()
+        s["hand"].append({"k":k})
+        s["unsure"]=max(0,s["unsure"]-1)
+        editing=False
+        refresh()
+    def hand_click(e):
+        n=e.x//52
+        if 0<=n<len(s["hand"]):
+            if e.num==3:
+                remember()
+                s["hand"].pop(n)
+                refresh()
+            else:select(n)
+        elif e.num==1:add()
+    def locate(e):
+        if not centers:return
         i=min(centers,key=lambda j:(centers[j][0]-e.x)**2+(centers[j][1]-e.y)**2)
         x,y=centers[i]
-        if i==76 or abs(e.x-x)+abs(e.y-y)>min(c.winfo_width()/20,c.winfo_height()/18): return
-        s["board"][i]=None if e.num==3 else options[pick.current()]
-        s["tier"][i]=int(bool(s["board"][i]))
-        s["exits"].pop(str(i),None)
-        if i in s["unclear"]: s["unclear"].remove(i)
+        if abs(e.x-x)+abs(e.y-y)<=min(c.winfo_width(),c.winfo_height())/20:return i
+    def click(e):
+        i=locate(e)
+        if i is None or i==76:return
+        if not editing:
+            if e.num==3:undo();return
+            if selected is None or i not in current["valid"][selected]:
+                note.config(text=t("Эта клетка недоступна","Unavailable cell"))
+                return
+            remember()
+            card=s["hand"].pop(selected)
+            k=card["k"]
+            s["exits"][str(i)]=card.get("exits",15)
+        else:
+            k=keys[pick.current()] if e.num!=3 else None
+            if k in ("key","architect") and k in s["board"] and s["board"][i]!=k:return
+            remember()
+            if k and k==s["board"][i] and k!="path":
+                s["more"][i]+=current["tier"][i]%4+1-current["tier"][i]
+                refresh()
+                return
+            s["exits"].pop(str(i),None)
+        s["more"][i]=0
+        s["board"][i]=k
+        if i in s["unclear"]:s["unclear"].remove(i)
         s["lit"]=[]
         refresh()
+    def hover(e):
+        i=locate(e)
+        if i is not None:
+            k=current["kind"][i]
+            note.config(text=cell(i)+"   "+(name(t,k) if k else t("Свободно","Empty")))
+            if any(j["i"]==i for j in options()):details(i)
+    hand.bind("<Button-1>",hand_click)
+    hand.bind("<Button-3>",hand_click)
+    pick.bind("<<ComboboxSelected>>",lambda e:select(None,True))
+    c.bind("<Configure>",paint)
     c.bind("<Button-1>",click)
     c.bind("<Button-3>",click)
-    def add():
-        k=options[pick.current()]
-        if k=="architect" or len(s["hand"])>=6: return
-        s["hand"].append({"k":k})
-        refresh()
-    def load(reset=False):
-        s.update(empty() if reset else copy.deepcopy(getattr(app,"temple_seen",s)))
-        refresh()
-    def plan():
-        refresh()
-        token=generation
-        snap=copy.deepcopy(s)
-        info.config(text=t("Расчёт…","Planning…"))
-        def finish(result):
-            if not c.winfo_exists() or token!=generation: return
-            if result is None:
-                info.config(text=t("Не удалось рассчитать маршрут","Planning failed"))
-                return
-            current.extend(v["i"] for v in result["steps"])
-            info.config(text="\n".join(lines(t,s,result)))
-            paint()
-        def work():
-            result=None
-            try: result=strategy.route(snap)
-            except Exception: logging.exception("Temple route")
-            app.root.after(0,lambda:finish(result))
-        threading.Thread(target=work,daemon=True).start()
-    button(actions,t("+ Карта","+ Card"),add)
-    button(actions,t("Убрать","Undo"),lambda:(s["hand"].pop(),refresh()) if s["hand"] else None)
-    button(actions,t("Маршрут","Plan"),plan,True)
-    foot=row(controls,side="bottom")
-    button(foot,t("Последний скан","Last scan"),lambda:load())
-    button(foot,t("Сброс","Reset"),lambda:load(True))
+    c.bind("<Motion>",hover)
+    c.bind("<Leave>",lambda e:details())
     refresh()

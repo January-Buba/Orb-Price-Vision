@@ -42,6 +42,7 @@ class TradeHUD:
         self.league=app.cfg["league"]
         self.t=app.tr
         self.ru=app.cfg["lang"]=="ru"
+        self.profile="quick"
         self.auto=app.cfg["network"] and app.cfg["guest_trade"]
         self.size=min(12,app.cfg["size"])
         self.mods=trade.filters_for(item)
@@ -254,7 +255,18 @@ class TradeHUD:
         if self.item.item_level:
             self.label(bar,f"iLvl {self.item.item_level}",theme.SOFT,side="left",padx=4)
         self.label(bar,self.app.league_title(self.league),theme.SOFT,side="right",padx=6)
-        self.trend()
+        modes=self.row()
+        for key,ru,en in (("quick","Быстрая цена","Quick price"),("exact","Точное совпадение","Exact match"),("broad","Шире −10%","Broad −10%")):
+            b=self.button(modes,t(ru,en),lambda k=key:self.choose_profile(k),self.profile==key)
+            if self.pending:b.config(state="disabled")
+        selected=[m for m in self.mods if m.key in self.selected]
+        for m in selected[:3]:
+            line=self.row(theme.PANEL)
+            lo,hi=self.bounds(m)
+            value=" = "+f"{lo:g}" if lo is not None and lo==hi else (" ≥ "+f"{lo:g}" if lo is not None else "")+(" ≤ "+f"{hi:g}" if hi is not None else "")
+            self.label(line,value,theme.ACCENT,True,side="right",padx=6)
+            self.label(line,(m.tier+"  " if m.tier else "")+m.line[:42]+("…" if len(m.line)>42 else ""),theme.INK,side="left",padx=5)
+        if not selected:self.trend()
         data=self.batch
         self.summary=self.label(self.row(),self.notice or
             t("Загружено лотов","Loaded listings")+f"   {len(data)} / {getattr(data,'total',len(data))}"+
@@ -265,8 +277,19 @@ class TradeHUD:
         bands=price_bands(data,rates)
         for band,show in bands:
             self.valuation(band,show)
+        if bands:
+            band=bands[0][0]
+            partial=getattr(data,"total",len(data))>len(data)
+            status=t(("Низкая","Средняя","Высокая"),("Low","Medium","High"))[band.confidence]
+            if partial:status=t("Частичная выборка","Partial sample")
+            self.label(self.row(),t("Надёжность · ","Confidence · ")+status,theme.SOFT,side="left",padx=5)
+        if data:
+            self.label(self.row(),t("      iLvl      Качество     Продавец         Выставлено                 Цена","      iLvl       Quality         Seller                Listed                      Price"),theme.SOFT,side="left")
         for i,q in enumerate(data[self.page:self.page+self.per_page]):
-            name=self.app.item_title(q.name or q.base)
+            prop=next((x for x in q.properties if x.lower().startswith(("quality:","качество:"))),"")
+            quality=re.search(r"[0-9]+%",prop)
+            seller=f"#{q.listing_seller}" if q.listing_seller else "—"
+            name=f"{q.level or '—'}        {quality[0] if quality else '—'}             {seller}"
             self.line(self.results,name,q.price,i+1,lambda q=q:self.detail(q),q.status,age(q.indexed,self.ru))
         if data:
             self.label(self.row(),t("Нажмите на лот для сравнения · цены объявлений",
@@ -284,7 +307,35 @@ class TradeHUD:
         bar=self.row()
         self.button(bar,t("Свойства","Stats")+f" · {len(self.selected)}",self.filters)
         self.button(bar,t("Условия","Options"),self.settings)
+        self.button(bar,t("Сайт ↗","Site ↗"),self.open_site)
         self.button(bar,t("Найти цены","Find prices"),self.start,True,side="right")
+
+    def choose_profile(self,key):
+        if self.pending:return
+        self.profile=key
+        self.simulated.clear()
+        self.exact=bool(trade.base(self.item))
+        self.selected,percent,self.overrides=trade.profile(self.item,key)
+        self.percent.set(percent)
+        self.invalidate()
+        if self.auto:self.start()
+        else:self.home()
+
+    def open_site(self):
+        import webbrowser
+        minimums,maximums={},{}
+        for m in self.mods:
+            if m.key not in self.selected:continue
+            lo,hi=self.bounds(m)
+            if lo is not None:minimums[m.key]=lo
+            if hi is not None:maximums[m.key]=hi
+        try:
+            url=trade.search_url(self.league,self.item,minimums,self.exact,maximums=maximums,**self.options)
+        except ValueError:
+            self.notice=self.t("Проверьте фильтры","Check filters")
+            self.home()
+            return
+        webbrowser.open(url)
 
     def browse(self,offset):
         self.page=offset
@@ -422,6 +473,7 @@ class TradeHUD:
         self.pager(len(mods),offset,7,self.model)
 
     def reset(self):
+        self.profile="quick"
         self.simulated.clear()
         self.selected=set(self.defaults)
         self.overrides.clear()

@@ -335,26 +335,32 @@ class LiveScan:
         self.jobs.put(None)
         self.pause()
 
-    def consume(self):
-        # A daemon keeps shutdown responsive even during the first icon download.
-        while (job:=self.jobs.get()) is not None:
-            self.work(*job)
-
-    def work(self,area,epoch,client):
-        result=None
-        try:
-            if game_rect()==area and epoch==self.epoch:
-                _,x,y,w,h=area
-                box=(x,y,x+w,y+h)
-                # Our own windows cover the icons and would hide them from the next scan.
-                with desktop.hidden_from_capture(box):
-                    img=ImageGrab.grab(bbox=box,all_screens=True,include_layered_windows=False)
-                if game_rect()==area and epoch==self.epoch:
-                    result=self.reader.analyze(img if img.mode=="RGB" else img.convert("RGB"),client,self.app.cfg["live_ritual"],self.app.cfg["live_runes"])
-        except Exception:
-            logging.exception("Live panel scan")
-        finally:
-            self.pending.put((epoch,result))
+    def frame(self,img):
+        # Reuse the one Ctrl+F capture for the map, ritual and runes.
+        area=game_rect()
+        if not area:return False
+        _,ox,oy,w,h=area
+        x,y,_,_=sc.capture_origin()
+        frame=img.crop((ox-x,oy-y,ox-x+w,oy-y+h))
+        cfg=self.app.cfg
+        if cfg["map_mods"] and cfg["map_area"] and hasattr(self.app,"watch"):
+            import map_watch
+            watcher=self.app.watch
+            epoch=watcher.epoch
+            mods=map_watch.read(frame.crop(map_watch.pixels(cfg["map_area"],w,h)))
+            watcher.results.put((epoch,mods))
+        if not self.app.ninja._cache or not (cfg["live_ritual"] or cfg["live_runes"]):return False
+        epoch=self.epoch
+        result=self.reader.analyze(frame,self.app.ninja,cfg["live_ritual"],cfg["live_runes"])
+        if result and game_rect()==area:
+            def render():
+                if epoch!=self.epoch or game_rect()!=area:return
+                self.area=area
+                self.shown=result
+                self.view.render(self.app,area,result)
+            self.app.root.after(0,render)
+            return True
+        return False
 
     def tick(self):
         app=self.app
@@ -384,13 +390,3 @@ class LiveScan:
                     self.view.render(app,area,result)
                     self.shown=result
         self.knob.tick(desktop.alt_held())
-        now=time.monotonic()
-        if not area or self.busy or now<self.due or app._scanning or app._stash_scanning or app._busy:
-            return
-        self.busy=True
-        self.due=now+INTERVAL
-        if self.thread is None:
-            self.thread=threading.Thread(target=self.consume,name="opv-scan",daemon=True)
-            self.thread.start()
-        self.jobs.put((area,self.epoch,app.ninja))
-

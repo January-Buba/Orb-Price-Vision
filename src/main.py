@@ -130,8 +130,8 @@ class Vision(Dashboard,Overlay):
         if hasattr(self,"live"):
             self.live.pause()
             self.watch.move(False)
-        if key=="deals":   # its page appears in the menu
-            self.render()
+        if key=="deals":
+            self.nav[12].config(state="normal" if on else "disabled")
 
     def floor_bar(self,paint):
         """Price buttons in the empty strip under the stash; paint() redraws the labels."""
@@ -231,8 +231,8 @@ class Vision(Dashboard,Overlay):
         cfg=preferences.clean(data)
         if cfg["network"] and not self.cfg["network"]:
             if not messagebox.askyesno("poe.ninja",self.tr(
-                "Подключить цены и значки poe.ninja? При включённом автопоиске Ctrl+E отправляет на рынок PoE 2 лигу и фильтры вещи. Снимки и полный текст из буфера остаются на ПК.",
-                "Enable poe.ninja prices and icons? With auto-search enabled, Ctrl+E sends league and item filters to PoE 2 trade. Screens and full clipboard text stay local."),parent=self.win):
+                "Подключить цены и значки poe.ninja? При включённом автопоиске Alt+E отправляет на рынок PoE 2 лигу и фильтры вещи. Снимки и полный текст из буфера остаются на ПК.",
+                "Enable poe.ninja prices and icons? With auto-search enabled, Alt+E sends league and item filters to PoE 2 trade. Screens and full clipboard text stay local."),parent=self.win):
                 return False
         if hasattr(self,'live'):
             self.live.pause()

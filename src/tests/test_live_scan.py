@@ -34,17 +34,18 @@ def test_reward_total_and_numeric_row_order():
     assert [code for code,_ in live.rewards(slots,(0,0,10,10))]==["A2","A10"]
 
 
-def test_inactive_or_outdated_never_captures():
-    app=SimpleNamespace(root=SimpleNamespace(after=lambda *args:1))
+def test_ticks_never_capture_even_when_active():
+    app=SimpleNamespace(root=SimpleNamespace(after=lambda *args:1),
+        cfg=dict(live_ritual=True,live_runes=True),ninja=SimpleNamespace(_cache=True))
     scan=live.LiveScan(app)
-    area=(1,0,0,1920,1080)
-    with patch.object(live.ImageGrab,"grab") as grab:
-        with patch.object(live,"game_rect",return_value=None):
-            scan.work(area,0,None)
-        with patch.object(live,"game_rect",return_value=area):
-            scan.pause()
-            scan.work(area,0,None)
+    with patch.object(live.ImageGrab,"grab") as grab, patch.object(live.desktop,"alt_held",return_value=False):
+        for area in [None,(1,0,0,1920,1080),None]:
+            with patch.object(live,"game_rect",return_value=area):
+                scan.tick()
+                scan.pause()
+                scan.tick()
         grab.assert_not_called()
+        assert scan.reader.last is None
 
 
 def test_closed_panel_clears_and_same_frame_reuses_result():

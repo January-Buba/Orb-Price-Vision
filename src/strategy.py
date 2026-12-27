@@ -8,24 +8,27 @@ from lexicon import ASSETS
 
 
 @lru_cache(None)
-def source():
-    return "\n".join((ASSETS/name).read_text(encoding="utf8") for name in ("strategy.js","strategy-api.js"))
+def engine():
+    import ctypes as c
+    from native_scan import NATIVE
+    fn=c.CDLL(str(NATIVE/"orb_scan.dll")).engine_v1
+    fn.argtypes=(c.c_char_p,c.c_size_t,c.c_char_p,c.c_size_t,c.c_void_p,c.c_size_t)
+    fn.restype=c.c_int
+    return fn
 
 
-def execute(name,*args,image=None):
-    from py_mini_racer import MiniRacer
-    with MiniRacer() as engine:
-        engine.eval(source(),timeout_sec=3)
-        if image is not None:
-            data=image.convert("RGBA").tobytes()
-            pixels=engine.eval(f"var pixels=new Uint8Array({len(data)});pixels")
-            pixels.cast("B")[:]=data
-            del pixels
-        return engine.call(name,*args,timeout_sec=10)
+def execute(op,data,pixels=b""):
+    import ctypes as c
+    msg=json.dumps(dict(data,op=op),allow_nan=False).encode()
+    out=c.create_string_buffer(262144)
+    n=engine()(msg,len(msg),pixels,len(pixels),out,len(out))
+    if n<1:
+        raise ValueError(f"{op} engine error {n}")
+    return json.loads(out[:n])
 
 
 def battle(teams):
-    return execute("simulate",*[[{"t":s.troop,"n":s.count} if s else None for s in side] for side in teams])
+    return execute("battle",{"teams":[[{"t":s.troop,"n":s.count} if s else None for s in side] for side in teams]})
 
 
 @lru_cache(None)
@@ -41,16 +44,13 @@ def icon(key):
 
 @lru_cache(None)
 def marks():
-    return [{"id":k,"size":img.width,"px":list(img.tobytes())} for k in icons() for img in [icon(k)]]
+    return b"".join(icon(k).resize((20,20),Image.Resampling.BOX).tobytes() for k in icons())
 
 
 def scan(frame):
     frame.thumbnail((3200,1600))
-    seen=execute("scanTemple",*frame.size,marks(),image=frame)
-    if seen:
-        seen["spots"]=[(x/frame.width,y/frame.height) for x,y in seen["spots"]]
-    return seen
+    return execute("scan",dict(w=frame.width,h=frame.height,icons=list(icons())),frame.convert("RGBA").tobytes()+marks())
 
 
 def route(seen):
-    return execute("rush",seen)
+    return execute("temple",seen)

@@ -188,3 +188,20 @@ def test_market_band():
     assert trade.market_range(offers,{},{}).confidence==2
     assert trade.market_range([(item,"100 chaos"),(item,"2 divine")],{"chaos":25},{}).middle==3
     assert trade.market_range([(item,"2 chaos")],{},{}) is None
+
+
+TABLET='Класс предмета: Плитки\nРедкость: Редкий\nЖуткая печать\nПлитка Бездны\n--------\nУровень предмета: 80\n--------\nДобавляет Бездны на карту\nОсталось зарядов - 5\n--------\n17% увеличение редкости монстров на карте\n10% увеличение эффективности монстров\nБездны на карте с увеличенным на 15% шансом могут привести к Глубинам Бездны\nБездны на карте порождают увеличенное на 25% количество монстров\n'
+
+def test_tablet_profiles_and_browser():
+    item=trade.parse_item(TABLET)
+    keys,_,bounds=trade.profile(item,"exact")
+    assert len(keys)==4
+    assert sorted(bounds.values())==[(10,10),(15,15),(17,17),(25,25)]
+    quick=trade.profile(item,"quick")[0]
+    broad=trade.profile(item,"broad")[0]
+    assert broad < quick < keys
+    url=trade.search_url("Standard",item,{k:b[0] for k,b in bounds.items()},maximums={k:b[1] for k,b in bounds.items()})
+    payload=json.loads(gzip.decompress(base64.urlsafe_b64decode(url.split("/")[-1]+"===")))
+    stats=payload["stats"][0]["filters"]
+    assert {s["id"] for s in stats}==keys
+    assert all(s["value"]["min"]==s["value"]["max"] for s in stats)

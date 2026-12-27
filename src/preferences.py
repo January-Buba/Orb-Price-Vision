@@ -9,7 +9,7 @@ import theme
 import re
 from overlay import DEFAULT_CONFIG, CONFIG_PATH, sanitize_hotkeys
 
-DEFAULT_CONFIG.update(guest_trade=True,army_auto=False,network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_ritual=True,live_runes=True,map_mods=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],stash_floor=0,stash_floors=price_floor.FLOORS,stash_per_unit=False,stash_glow=[5,"div"],trend_from=30,ritual_floor=[0,"chaos"],ritual_pos=[],bar_pos=[],price_style="text",deals=True,welcomed=False,theme=theme.DEFAULT,accent="")
+DEFAULT_CONFIG.update(evaluate_v2=True,guest_trade=True,army_auto=True,temple_goal="rush",network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_ritual=True,live_runes=True,map_mods=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],stash_floor=0,stash_floors=price_floor.FLOORS,stash_per_unit=False,stash_glow=[5,"div"],trend_from=30,ritual_floor=[0,"chaos"],ritual_pos=[],bar_pos=[],price_style="text",deals=True,welcomed=False,theme=theme.DEFAULT,accent="")
 PROFILES = storage.HOME / "profiles.json"
 
 
@@ -26,6 +26,10 @@ def clean(data):
         value = data.get(k)
         if type(value) is type(v):
             cfg[k] = value
+    if cfg["hotkey_price_check"]=="ctrl+e" and not data.get("evaluate_v2") and not any(
+            k.startswith("hotkey_") and str(v).lower()=="alt+e" for k,v in cfg.items()):
+        cfg["hotkey_price_check"]="alt+e"
+    cfg["evaluate_v2"]=True
     if "hotkey_army" not in data:
         from overlay import normalize_hotkey
         occupied={normalize_hotkey(v) for k,v in cfg.items()
@@ -42,6 +46,7 @@ def clean(data):
         cfg[k] = "".join(cfg[k].split())[:8] or DEFAULT_CONFIG[k]
     cfg["map_hidden"] = [k for k in map_info.MODS if k in cfg["map_hidden"]]
     cfg["map_levels"] = {k:v for k,v in cfg["map_levels"].items() if k in map_info.MODS and type(v) is int and v in map_info.LEVELS}
+    if cfg["temple_goal"] not in ("rush","farm","money"): cfg["temple_goal"]="rush"
     if cfg["theme"] not in theme.PALETTES:
         cfg["theme"] = theme.DEFAULT
     if not re.fullmatch(r"#[0-9a-fA-F]{6}",cfg["accent"]):
@@ -52,7 +57,7 @@ def clean(data):
     for k in ("map_pos","ritual_pos","bar_pos"):
         if len(cfg[k])!=2 or not all(type(v) in (int,float) and 0<=v<=1 for v in cfg[k]):
             cfg[k] = []
-    if "price_style" not in data and cfg.get("currency_icons"): cfg["price_style"]="icon"
+    if cfg["price_style"]=="text" and cfg.get("currency_icons"): cfg["price_style"]="icon"
     if cfg["price_style"] not in coins.STYLES:
         cfg["price_style"] = "text"
     cfg["currency_icons"]=cfg["price_style"]!="text"

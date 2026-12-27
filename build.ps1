@@ -12,6 +12,7 @@ if (!$SkipInstall) {
     & $python -m pip install --only-binary=:all: -r requirements.txt
     if ($LASTEXITCODE) {throw "Requirements"}
 }
+& ./scripts/native.ps1
 $old=$env:EXALT_VISION_HOME
 try {
     $env:EXALT_VISION_HOME=Join-Path $PWD ("build/test-"+[guid]::NewGuid())
