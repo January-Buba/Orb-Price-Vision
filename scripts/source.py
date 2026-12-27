@@ -6,6 +6,6 @@ dest=Path(sys.argv[1]) if len(sys.argv)>1 else root/"dist"
 with ZipFile(dest/"OrbPriceVision-Source.zip","w",compression=ZIP_DEFLATED) as z:
     files=[f for f in root.iterdir() if f.is_file() and (f.suffix in (".ps1",".bat",".md",".txt",".in") or f.name in (".gitignore","LICENSE"))]
     for folder in ["native","src","assets","installer","scripts",".github","screenshots"]:
-        files.extend(p for p in (root/folder).rglob("*") if p.is_file() and p.suffix in (".rs",".cs",".js",".py",".ps1",".ico",".webp",".iss",".yml",".png",".tsv",".txt",".json"))
+        files.extend(p for p in (root/folder).rglob("*") if p.is_file() and p.suffix in (".rs",".cs",".js",".cjs",".py",".ps1",".ico",".webp",".iss",".yml",".png",".tsv",".txt",".json"))
     for p in sorted(files):
         z.write(p,"OrbPriceVision/"+p.relative_to(root).as_posix())

@@ -1,0 +1,50 @@
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from PIL import Image,ImageDraw
+import strategy
+import temple
+import workshop
+import army_field
+
+
+def test_temple():
+    state=temple.empty()
+    state["board"][49]="architect"
+    state["hand"]=[{"k":"path"}]*2
+    result=strategy.route(state)
+    assert result["aims"][0]["what"]=="architect"
+    assert [s["i"] for s in result["steps"]]==[67,58]
+    state["hand"]=[{"k":"key"}]
+    state["lit"]=[75]
+    assert strategy.route(state)["steps"][0]["i"]==75
+    state["board"][75]="key"
+    state["hand"]=[]
+    assert strategy.route(state)["aims"][0]["what"]=="key"
+
+
+def test_scanner():
+    img=Image.new("RGB",(2560,1440))
+    assert strategy.scan(img.copy()) is None
+    h=img.height
+    sx,sy=.04836*h,.04142*h
+    x,y=1280-4*sx,.6484*h
+    def mark(k,cx,cy):
+        icon=strategy.icon(k).resize((55,55))
+        img.paste(icon,(round(cx-27.5),round(cy-27.5)),icon)
+    mark("atziri",x+9*sx,y-9*sy)
+    mark("architect",x+3*sx,y-3*sy)
+    mark("garrison",h*.2624,h*.4862)
+    ImageDraw.Draw(img).rectangle((x-32,y-30,x+32,y+30),(105,78,35))
+    s=strategy.scan(img)
+    assert s and s["board"][76]=="path" and s["board"][49]=="architect"
+    assert s["hand"][0]["k"]=="garrison"
+    assert len(s["spots"])==81
+
+
+def test_simulation():
+    units=workshop.data()["troops"]
+    side=[army_field.Stack(u,0,0,n) for u,n in zip(units,[702,134,786,173,997,305,27,1037])]
+    result=strategy.battle([side,side[::-1]])
+    assert sorted(result["order"])==list(range(8))
+    assert 0<=result["win"]<=1 and result["played"]>=160

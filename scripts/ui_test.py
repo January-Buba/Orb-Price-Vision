@@ -15,6 +15,8 @@ import preferences
 import storage
 from overlay import keyboard, display_hotkey
 
+# Exercise handlers directly without handling keys from another active window.
+patch.object(keyboard,"hook_key",return_value=lambda:None).start()
 app=main.Vision()
 app.root.report_callback_exception=lambda t,v,b:sys.exit(str(v))
 app._register_hotkeys()
@@ -224,42 +226,56 @@ print("Modules OK")
 import time
 app.ninja._cache=NinjaPrices(app.cfg["league"],categories={"Currency":[("Chaos Orb",0.05),("Divine Orb",1)]},
                              rates={"chaos":20,"exalted":300},fetched_at=time.time())
-app.stash_snapshot=((0,"Chaos Orb",2,.1,(20,40,70,70)),)
 app.render(9)
-def descendants(parent):
-    for child in parent.winfo_children():
-        yield child
-        yield from descendants(child)
+assert len(app.tools.views)==2
 for i in range(len(app.tools.views)):
     app.tools.open(i)
     app.win.update()
     if i==0:
-        assert len(app.tools.tree.get_children())==1
-    if i==1:
-        target=storage.HOME/"export.filter"
-        def press(name):
-            next(c for c in descendants(app.tools.body) if isinstance(c,tk.Button) and c["text"]==name).invoke()
-        press("Создать правила")
-        app.win.update()
-        with patch("tools_page.filedialog.asksaveasfilename",return_value=str(target)):
-            press("Экспорт копии")
-        assert "Divine Orb" in target.read_text(encoding="utf8")
-    if i in (2,3,4):
         assert len(app.tools.tree.get_children())>0
-    if i==3:
-        first=app.tools.tree.get_children()[0]
-        app.tools.tree.selection_set(first)
-        app.tools.tree.focus_force()
-        app.tools.tree.event_generate("<Return>")
-        app.win.update()
-        assert first not in app.tools.tree.get_children()
-    if i==4:
-        assert len(app.tools.tree.get_children())==106
-        app.tools.tree.focus_force()
-        app.tools.tree.event_generate("<Return>")
-        app.win.update()
-        assert any(p.name.startswith("campaign-") for p in storage.HOME.glob("*.json"))
+    else:
+        assert app.tools.temple_canvas.find_all()
 print("Tools OK")
+import army_field
+import workshop
+import live_scan
+from PIL import Image
+assert app.hotkeys["hotkey_army"]=="f7"
+assert app.hotkeys["hotkey_expedition"]=="shift+f7"
+area=(123,0,0,1280,720)
+units=workshop.data()["troops"]
+def sample(side):
+    return [army_field.Stack(units[i],x,y,3) for i,(x,y) in enumerate(army_field.anchors(1280,side))]
+app.game_active=lambda:True
+with patch.object(live_scan,"game_rect",return_value=area),patch.object(army_field.ImageGrab,"grab",return_value=Image.new("RGB",(1280,720))) as grab,patch.object(army_field,"scan",return_value=(sample(True),sample(False))):
+    app._action_handlers()["hotkey_army"]()
+    def wait_scan():
+        if app._army_reading: app.root.after(50,wait_scan)
+        else: app.root.quit()
+    app.root.after(200,wait_scan)
+    timeout=app.root.after(15000,app.root.quit)
+    app.root.mainloop()
+    app.root.after_cancel(timeout)
+    grab.assert_called_once()
+    canvas=app.labels.canvas
+    assert sum(canvas.type(i)=="text" for i in canvas.find_all())>=18
+    assert main.desktop.u.GetWindowLongW(app.labels._hwnd(),-20)&0x20
+    app._action_handlers()["hotkey_hide"]()
+    app.root.update()
+    assert not app.labels.win.winfo_viewable()
+    import temple,strategy
+    state=temple.empty()
+    state["spots"]=[(.4,.6)]*81
+    state["hand"]=[{"k":"path"}]
+    with patch.object(strategy,"scan",return_value=state):
+        app._action_handlers()["hotkey_temple"]()
+        app.root.after(200,wait_scan)
+        app.root.mainloop()
+        assert any("E8" in canvas.itemcget(i,"text") for i in canvas.find_all() if canvas.type(i)=="text")
+        app.hide()
+        app.root.update()
+app.game_active=lambda:False
+print("Army and Temple overlays OK")
 for factor in (1,1.25,1.5,1.75,2):
     app.root.tk.call("tk","scaling",factor*96/72)
     width=min(1920,int(1080*factor))

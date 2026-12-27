@@ -65,9 +65,10 @@ DEFAULT_CONFIG = {
     "hotkey_price_check": "ctrl+e",
     "hotkey_scan": "ctrl+f",
     "hotkey_currency": "f6",
-    "hotkey_expedition": "f7",
+    "hotkey_expedition": "shift+f7",
     "hotkey_ritual": "f8",
-    "hotkey_loot": "f11",
+    "hotkey_army": "f7",
+    "hotkey_temple": "shift+f8",
     "hotkey_abyss": "f9",
     "hotkey_breach": "f10",
     # F4: free next to EE2's F5=/hideout, F9=/exit (F9 is Abyss
@@ -140,7 +141,8 @@ HOTKEY_ACTIONS = (
     ("hotkey_ritual", "Ritual panel"),
     ("hotkey_abyss", "Abyss panel"),
     ("hotkey_breach", "Breach panel"),
-    ("hotkey_loot", "Loot session"),
+    ("hotkey_army", "Army formation"),
+    ("hotkey_temple", "Temple Boss Rush"),
     ("hotkey_loot_new_map", "Loot: new map"),
     ("hotkey_map", "Map mods: hide / show"),
     ("hotkey_refresh_prices", "Refresh prices"),
@@ -1370,17 +1372,6 @@ class LootTracker:
                              "map": self.current_map})
         self._save()
 
-    def undo_last(self):
-        if not self.entries:
-            return
-        entry=self.entries.pop()
-        for group in self.maps:
-            if group.get("map")==entry.get("map"):
-                group["items"]=max(0,group.get("items",1)-1)
-                group["divine"]=max(0,group["divine"]-entry["divine"])
-                break
-        self._save()
-
     def new_map(self, now: float | None = None) -> dict:
         """Close current map, start the next. Returns closed map."""
         now = now or time.time()
@@ -1761,6 +1752,7 @@ class Overlay:
         results: arms click-to-hide (+ opt-in timeout timer).
         Any other panel (progress, price check, categories) disarms,
         so a stale scan timer never hides an unrelated panel."""
+        self._army_job=None
         self._trade_view=trade_view
         def _do():
             if trade_view is not None and self._trade_view is not trade_view:
@@ -1827,6 +1819,7 @@ class Overlay:
         self.root.after(0, _do)
 
     def hide(self):
+        self._army_job=None
         self._trade_view=None
         if getattr(self, '_settings_win', None) is not None and getattr(self, '_capture_key', None) is None:
             self._close_settings()
@@ -1844,7 +1837,7 @@ class Overlay:
             self.show(title, text)
 
     def _show_scan_results(self, specs, unrecognized, totals,
-                           panel_title, panel_body, snapshot=()):
+                           panel_title, panel_body):
         """Final Ctrl+F results.
 
         Default (show_scan_panel off): labels + total pills only,
@@ -1858,9 +1851,8 @@ class Overlay:
             # capture, don't draw intermediate (possibly false)
             # labels; _smart_worker flushes only the final result.
             self._pending_scan_results.append(
-                (specs, unrecognized, totals, panel_title, panel_body, snapshot))
+                (specs, unrecognized, totals, panel_title, panel_body))
             return
-        self.stash_snapshot=snapshot
         if hasattr(self,"local"):
             def localized(rows):
                 return [(x,y,game_text(self,text),*rest) for x,y,text,*rest in rows]
@@ -1980,7 +1972,6 @@ class Overlay:
                         actions=[(self.tr("Оценить на рынке","Check market"),lambda:self.open_appraisal(item))]
                     if value is not None:
                         count = item.stack_size or 1
-                        loot.add(item.display_name, value * count)
                         self.show(self.item_title(item.display_name), f"{format_price(value, prices.rates)} × {count}  =  {format_price(value*count, prices.rates)}"+f"\npoe.ninja   •   {client.status}   •   {client.age_text()}"+drops,icon_name=item.name,actions=actions if comparable else None)
                     else:
                         self.show(self.item_title(item.display_name), message+"\n"+"\n".join(item.explicit_mods[:8])+drops,actions=actions,icon_name=item.name)
@@ -2007,7 +1998,6 @@ class Overlay:
             return
         busy = self._scanning or self._stash_scanning
         if not busy:
-            self.stash_snapshot=()
             self._scanning = True
             self._stash_scanning = True
         def _start():
@@ -2807,12 +2797,11 @@ class Overlay:
                 entries.append(("Stash",result,(0.13,0.78),"stash"))
             if inv_result and inv_result["total_value"]>0:
                 entries.append(("Inventory",inv_result,(0.82,0.86),"gold"))
-            from workshop import snapshot
             totals=total_pill_specs(entries,img.size,ninja.rates)
             self._show_scan_results(
                 specs, unrec, totals,
                 "Inventory scan" if inventory_only else "Stash scan",
-                "\n".join(lines),snapshot(None if inventory_only else result,inv_result))
+                "\n".join(lines))
             if inventory_only:
                 # Occupied-but-unpriced (rare gear) still counts as
                 # handled: no slow reward fallback for it. Report
@@ -2975,7 +2964,6 @@ class Overlay:
             "hotkey_ritual": self.ritual_panel,
             "hotkey_abyss": self.abyss_panel,
             "hotkey_breach": self.breach_panel,
-            "hotkey_loot": self.loot_panel,
             "hotkey_loot_new_map": self.loot_new_map,
             "hotkey_refresh_prices": self.refresh_prices,
             "hotkey_hide": self.hide,

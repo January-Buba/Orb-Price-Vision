@@ -86,7 +86,7 @@ class Vision(Dashboard,Overlay):
             messagebox.showerror("Orb Price Vision",self.tr("Не удалось выполнить действие. Подробности в журнале vision.log.",str(value)),parent=self.win)
 
     def _action_handlers(self):
-        actions={**super()._action_handlers(),"hotkey_map":self.toggle_map}
+        actions={**super()._action_handlers(),"hotkey_map":self.toggle_map,"hotkey_army":self.army_plan,"hotkey_temple":lambda:self.army_plan(True)}
         def contextual(key,fn):
             def invoke():
                 if not modules.key_works(self.cfg,key):
@@ -103,6 +103,10 @@ class Vision(Dashboard,Overlay):
                     fn()
             return invoke
         return {key:contextual(key,fn) for key,fn in actions.items()}
+
+    def army_plan(self,temple=False):
+        from army_field import request
+        request(self,temple)
 
     def set_module(self,key,on):
         self.cfg[key]=on
@@ -149,8 +153,6 @@ class Vision(Dashboard,Overlay):
         if (cfg["profile"],cfg["league"])!=(self.cfg["profile"],self.cfg["league"]):
             self.appraisal=None
             self.last_appraised=None
-            self.stash_snapshot=()
-            self.filter_draft=(None,None,"")
         if (cfg["network"],cfg["league"])!=(self.cfg["network"],self.cfg["league"]):
             self.ninja.stop.set()
             self.ninja=NinjaClient(cfg["league"],cfg["ninja_ttl_seconds"])
@@ -326,7 +328,7 @@ class Vision(Dashboard,Overlay):
         if self._busy:
             return
         self.session.advance()
-        super().loot_new_map()
+        self.changed()
         if hasattr(self,'watch'):
             self.watch.forget()
 
@@ -414,6 +416,10 @@ class Vision(Dashboard,Overlay):
                     self.tools.open(index)
                     self.win.update()
                 result["tools"]=len(self.tools.views)
+                import strategy,temple
+                trial=temple.empty()
+                trial["hand"]=[{"k":"path"}]
+                result["strategy"]=strategy.route(trial)["steps"][0]["i"]==67
             if "--screens" in sys.argv:
                 hwnd=desktop.u.GetParent(self.win.winfo_id())
                 ImageGrab.grab(window=hwnd).save(storage.HOME/f"page{i}.png")
@@ -474,7 +480,7 @@ class Vision(Dashboard,Overlay):
         self.root.update()
         result["labels"]=len(self.labels.pill_rects)
         self.labels.hide()
-        self.loot_panel()
+        self.show('Orb Price Vision','Overlay')
         self.root.update()
         self.root.after(300, self.finish_smoke,result)
 

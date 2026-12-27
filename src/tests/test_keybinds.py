@@ -63,11 +63,10 @@ def test_sanitize_defaults_and_invalid():
 def test_sanitize_duplicates():
     # Later duplicate falls back to its default.
     hotkeys, problems = overlay.sanitize_hotkeys(
-        {"hotkey_currency": "f7"})  # expedition's default
+        {"hotkey_currency": "f7"})  # army default
     assert hotkeys["hotkey_currency"] == "f7"      # first wins
-    assert hotkeys["hotkey_expedition"] == "f7" or True
-    # expedition default f7 taken -> unbound rather than duplicate
-    assert hotkeys["hotkey_expedition"] == ""
+    # army default f7 taken -> unbound rather than duplicate
+    assert hotkeys["hotkey_army"] == ""
     assert problems
     combos = [c for c in hotkeys.values() if c]
     assert len(combos) == len(set(combos))
@@ -81,7 +80,7 @@ def test_sanitize_duplicates():
 def test_find_duplicate_and_warnings():
     hk = dict(overlay.HOTKEY_DEFAULTS)
     assert overlay.find_duplicate(hk, "hotkey_currency", "f7") == \
-        "Expedition panel"
+        "Army formation"
     assert overlay.find_duplicate(hk, "hotkey_currency", "f6") is None
     assert overlay.find_duplicate(hk, "hotkey_currency", "") is None
     # EE2 defaults warn.

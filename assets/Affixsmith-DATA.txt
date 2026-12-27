@@ -1,5 +1,5 @@
 Source: https://github.com/ThirstyFishX/affixsmith/tree/main/data
-tools-ru.json contains adapted Russian descriptions and names under the same CC BY-NC-SA 3.0 terms. Unmodified craft-data.json and troop-looks.json. Separate from the MIT code. CC BY-NC-SA 3.0.
+tools-ru.json contains adapted Russian descriptions and names under the same CC BY-NC-SA 3.0 terms. Unmodified craft-data.json, troop-looks.json and temple-icons.json (Affixsmith 0.35.0). Separate from the MIT code. CC BY-NC-SA 3.0.
 
 # Craft data
 

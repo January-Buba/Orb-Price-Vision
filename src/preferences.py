@@ -19,6 +19,14 @@ def clean(data):
         value = data.get(k)
         if type(value) is type(v):
             cfg[k] = value
+    if "hotkey_army" not in data:
+        from overlay import normalize_hotkey
+        occupied={normalize_hotkey(v) for k,v in cfg.items()
+                  if k.startswith("hotkey_") and k not in ("hotkey_army","hotkey_expedition")}
+        if normalize_hotkey(cfg["hotkey_expedition"])=="f7":
+            cfg["hotkey_expedition"]=next((key for key in ("shift+f7","ctrl+f7","alt+f7","f11") if key not in occupied),"")
+        occupied.add(normalize_hotkey(cfg["hotkey_expedition"]))
+        cfg["hotkey_army"]=next((key for key in ("f7","shift+f7","ctrl+f7","f11") if key not in occupied),"")
     if data.get("live_scan") is False:  # before the Modules page one switch stopped both
         cfg["live_ritual"] = cfg["live_runes"] = False
     for k in ("league", "profile"):

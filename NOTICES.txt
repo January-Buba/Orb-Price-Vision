@@ -1,4 +1,4 @@
-Orb Price Vision 2.0.0
+Orb Price Vision 2.0.2
 Derived from Exalt Eye v0.1-alpha. Modified UI, data, scanning and integrations.
 MIT License
 
@@ -779,7 +779,7 @@ terms specified in this license.
 
 
 
-Boss key and drop associations and market estimate methodology from ThirstyFishX/Affixsmith
+Army digit templates (MIT, Copyright (c) 2026 portlek) via Affixsmith. Affixsmith 0.35.0 army simulation and Temple Boss Rush planners and scanner (adapted, MIT), battlefield geometry, boss key and drop associations and market estimate methodology from ThirstyFishX/Affixsmith
 MIT License
 
 Copyright (c) 2026 ThirstyFishX and the Affixsmith contributors
@@ -804,7 +804,7 @@ SOFTWARE.
 
 
 Source: https://github.com/ThirstyFishX/affixsmith/tree/main/data
-tools-ru.json contains adapted Russian descriptions and names under the same CC BY-NC-SA 3.0 terms. Unmodified craft-data.json and troop-looks.json. Separate from the MIT code. CC BY-NC-SA 3.0.
+tools-ru.json contains adapted Russian descriptions and names under the same CC BY-NC-SA 3.0 terms. Unmodified craft-data.json, troop-looks.json and temple-icons.json (Affixsmith 0.35.0). Separate from the MIT code. CC BY-NC-SA 3.0.
 
 # Craft data
 
@@ -846,6 +846,24 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+mini-racer 0.14.1
+
+Copyright (c) 2018, Sqreen
+All rights reserved.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 
 numpy 2.5.5

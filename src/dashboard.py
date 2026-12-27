@@ -188,7 +188,7 @@ class Dashboard:
             b.config(anchor="w",compound="left",pady=6,font=("Segoe UI Semibold",11))
             b.bind("<Enter>",lambda e:e.widget.config(bg=theme.HOVER,fg=theme.INK))
             b.bind("<Leave>",lambda e,i=i:self.highlight(i))
-        label(side,"  v2.0.0    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
+        label(side,"  v2.0.2    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
         button(side,t("В трей","To tray"),self.to_tray,side="bottom",fill="x",padx=12)
         button(side,t("Горячие клавиши","Hotkeys"),self.settings_panel,side="bottom",fill="x",padx=12,pady=8)
         self.host=tk.Frame(self.win,bg=theme.BG)
@@ -401,7 +401,12 @@ class Dashboard:
             label(card,name,10,theme.SOFT,padx=14,pady=(11,2))
             self.stat_values.append(label(card,"",16,theme.INK,True,padx=14,pady=(0,12)))
         self.refresh_home()
-        label(m,t("В игре","In game"),14,theme.INK,True,pady=(0,5))
+        game_header=row(m,pady=(0,5))
+        label(game_header,t("В игре","In game"),14,theme.INK,True,side="left")
+        label(game_header,self.local(display_hotkey(self.hotkeys["hotkey_temple"]))+
+              t("   Храм","   Temple"),11,theme.ACCENT,True,side="right",padx=10)
+        label(game_header,self.local(display_hotkey(self.hotkeys["hotkey_army"]))+
+              t("   Расстановка армии","   Army formation"),11,theme.ACCENT,True,side="right",padx=10)
         shortcuts=row(m)
         for i,(key,code,info) in enumerate((
             ("price_check",0xE721,t("Оценить предмет","Check hovered item")),
@@ -872,7 +877,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","2.0.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","2.0.2   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:
@@ -886,7 +891,7 @@ class Dashboard:
         label(self.main,t("Независимый проект. Grinding Gear Games не участвует в разработке и не одобряла продукт.","This product isn't affiliated with or endorsed by Grinding Gear Games in any way."),9,theme.SOFT,pady=8)
         bar=row(self.main)
         button(bar,t("Папка данных","Data folder"),lambda:os.startfile(storage.HOME))
-        button(bar,t("Проверить оверлей","Test overlay"),self.loot_panel)
+        button(bar,t("Проверить оверлей","Test overlay"),lambda:self.show("Orb Price Vision",t("Оверлей работает","Overlay active")))
         button(row(self.main),t("Проверить вкладку","Check tab"),self.check_tab)
 
     def estimate(self,name):
