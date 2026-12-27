@@ -148,7 +148,7 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     view=app._trade_view
     assert lookup.call_count==1 and lookup.call_args.args[2]=={"explicit.stat_3299347043":90}
     assert not browser.called and not app.win.winfo_ismapped() and not app.trade_btn.winfo_ismapped()
-    assert len(view.results.winfo_children())==2
+    assert len(view.results.winfo_children())==3
     band=view.results.winfo_children()[0]
     assert isinstance(band,tk.Canvas)
     assert any(band.itemcget(i,"text") in ("Цена лотов","Listing price") for i in band.find_all() if band.type(i)=="text")
@@ -160,7 +160,15 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
                     app.root.update()
                     return
         raise AssertionError(text)
-    view.filters()
+    def toggle_stat():
+        stat=next(w for row in view.parent.winfo_children() for w in row.winfo_children()
+                  if isinstance(w,tk.Label) and w.cget("cursor")=="hand2")
+        stat.event_generate("<Button-1>")
+        app.root.update()
+    toggle_stat()
+    assert not view.selected and not view.batch
+    toggle_stat()
+    assert view.selected=={"explicit.stat_3299347043"}
     click("≤ —")
     for key in ("1","2","0","Готово"):
         click(key)

@@ -557,7 +557,9 @@ class Vision(Dashboard,Overlay):
         self.root.update()
         view.finish((quotes,False))
         result["guest_trade"]=(len(from_page(panel.item,[quotes[0].row()],True))==1 and
-                                len(view.results.winfo_children())==2 and not self.trade_btn.winfo_ismapped())
+                                len(view.results.winfo_children())==3 and
+                                view.results.winfo_children()[-1].cget("cursor")=="hand2" and
+                                not self.trade_btn.winfo_ismapped())
         self.hide()
         from orb_prices import game_text
         previous=self.cfg["currency_icons"]
