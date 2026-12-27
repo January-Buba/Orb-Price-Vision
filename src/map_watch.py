@@ -132,6 +132,7 @@ class MapWatch:
     def __init__(self,app):
         self.app=app
         self.win=None
+        self.knob=None   # the icon shown while Alt is held
         self.hidden=self.moving=False
         self.grip=None   # where the mouse holds the panel while it is dragged
         self.tally=Tally()
@@ -150,12 +151,12 @@ class MapWatch:
         self.token=app.root.after(700,self.tick)
 
     def handles(self):
-        return [desktop.u.GetParent(self.win.winfo_id())] if self.win else []
+        return [desktop.u.GetParent(win.winfo_id()) for win in (self.win,self.knob) if win]
 
     def hide(self):
         if self.win:
-            self.win.destroy()
-        self.win=self.drawn=self.grip=None
+            self.win.destroy()   # the icon goes with it
+        self.win=self.knob=self.drawn=self.grip=None
 
     def pause(self,seconds):
         """Out of the way of a manual scan; the list itself is kept."""
@@ -261,6 +262,7 @@ class MapWatch:
             self.hide()
         else:
             self.draw(area,box)
+            self.show_knob(area,not self.moving and bool(desktop.u.GetAsyncKeyState(0x12)&0x8000))  # Alt
         if self.busy or now<self.due or self.outside() or app._scanning or app._stash_scanning:
             return
         self.busy=True
@@ -304,6 +306,27 @@ class MapWatch:
         win.update_idletasks()
         desktop.transparent(win,not self.moving)  # clicks go to the game
 
+    def show_knob(self,area,on):
+        """A small icon on the corner of the panel; only it takes clicks, the rest still passes them."""
+        if self.grip or not self.win or on==bool(self.knob):
+            return
+        if not on:
+            self.knob.destroy()
+            self.knob=None
+            return
+        self.knob=knob=tk.Toplevel(self.win,bg=theme.ACCENT)
+        knob.withdraw()
+        knob.overrideredirect(True)
+        knob.attributes("-topmost",True)
+        tk.Label(knob,text="✥",font=("Segoe UI",13,"bold"),bg=theme.ACCENT,fg=theme.BG,padx=5).pack()
+        knob.update_idletasks()
+        x,y=self.win.winfo_rootx()-area[1],self.win.winfo_rooty()-area[2]
+        self.place(knob,area,x+self.win.winfo_width()-knob.winfo_reqwidth(),y)
+        knob.deiconify()
+        knob.update_idletasks()
+        desktop.transparent(knob,False)
+        self.make_draggable(self.win,area,knob)
+
     @staticmethod
     def place(win,area,x,y):
         """Put the panel at x, y of the game window, always completely inside it."""
@@ -313,26 +336,31 @@ class MapWatch:
         win.geometry(f"+{ox+x}+{oy+y}")
         return x,y
 
-    def make_draggable(self,win,area):
+    def make_draggable(self,win,area,knob=None):
+        """Drag the panel by itself, or by the icon that moves along with it."""
         _,ox,oy,w,h=area
-        def target(e):
-            return e.x_root-ox-self.grip[0],e.y_root-oy-self.grip[1]
+        def follow(e):
+            x,y=self.place(win,area,e.x_root-ox-self.grip[0],e.y_root-oy-self.grip[1])
+            if knob:
+                self.place(knob,area,x+win.winfo_width()-knob.winfo_reqwidth(),y)
+            return x,y
         def press(e):
             self.grip=e.x_root-win.winfo_rootx(),e.y_root-win.winfo_rooty()
         def drag(e):
             if self.grip:
-                self.place(win,area,*target(e))
+                follow(e)
         def release(e):
             if self.grip:
-                x,y=self.place(win,area,*target(e))
+                x,y=follow(e)
                 self.grip=None
                 self.app.cfg["map_pos"]=[round(x/w,4),round(y/h,4)]
                 preferences.save(self.app.cfg)
-        win.config(cursor="fleur")
+        held=knob or win
+        held.config(cursor="fleur")
         # Labels pass their mouse events on to the window they are in.
-        win.bind("<ButtonPress-1>",press)
-        win.bind("<B1-Motion>",drag)
-        win.bind("<ButtonRelease-1>",release)
+        held.bind("<ButtonPress-1>",press)
+        held.bind("<B1-Motion>",drag)
+        held.bind("<ButtonRelease-1>",release)
 
 
 def choose_area(app,img,origin,done):

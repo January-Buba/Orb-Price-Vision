@@ -411,7 +411,7 @@ class Dashboard:
         label(self.now,t("Текущая карта","Current map"),12,theme.ACCENT,True,pady=(0,6))
         keys=self.local(display_hotkey(self.hotkeys["hotkey_map"]))
         self.map_state.config(text=t("Скрыта в игре\nПоказать: ","Hidden in game\nShow: ")+keys if hasattr(self,"watch") and self.watch.hidden else
-                              t("Список отслеживается\nСкрыть: ","Watching the list\nHide: ")+keys)
+                              t("Alt в игре: передвинуть за ✥\nСкрыть: ","Alt in game: drag by ✥\nHide: ")+keys)
         mods=self.watch.mods() if hasattr(self,"watch") else {}
         groups=map_info.shown(map_info.Waystone(mods=mods),self.cfg)
         if groups:

@@ -72,6 +72,36 @@ def test_panel_stays_inside_the_game_window():
         assert preferences.clean({"map_pos":bad})["map_pos"]==[]
 
 
+def test_alt_shows_the_icon_that_drags_the_panel():
+    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3],"map_mods":True,"map_pos":[]},
+                        show_current=lambda:None,_scanning=True,_stash_scanning=False)
+    watch=map_watch.MapWatch(app)
+    area=(1,100,50,2000,1000)
+    with patch.object(map_watch,"game_rect",return_value=area), patch.object(watch,"draw"), \
+         patch.object(map_watch.desktop.u,"GetAsyncKeyState",side_effect=(-32768,0,-32768)), patch.object(watch,"show_knob") as knob:
+        watch.tick()
+        watch.tick()
+        watch.moving=True   # the whole panel can be dragged already
+        watch.tick()
+    assert [c.args[1] for c in knob.call_args_list]==[True,False,False]
+
+    def window(width):
+        win=SimpleNamespace(at=[],on={},config=lambda **k:None,winfo_reqwidth=lambda:width,winfo_width=lambda:width,
+                            winfo_reqheight=lambda:20,winfo_rootx=lambda:600,winfo_rooty=lambda:250)
+        win.geometry,win.bind=win.at.append,win.on.__setitem__
+        return win
+    win,icon=window(200),window(30)
+    watch.make_draggable(win,area,icon)
+    assert not win.on       # the panel itself keeps passing clicks
+    with patch.object(preferences,"save") as save:
+        icon.on["<ButtonPress-1>"](SimpleNamespace(x_root=790,y_root=260))
+        icon.on["<B1-Motion>"](SimpleNamespace(x_root=890,y_root=360))
+        icon.on["<ButtonRelease-1>"](SimpleNamespace(x_root=890,y_root=360))
+    assert win.at[-1]=="+700+350" and icon.at[-1]=="+870+350"
+    assert app.cfg["map_pos"]==[.3,.3] and watch.grip is None
+    save.assert_called_once()
+
+
 def test_hidden_panel_keeps_reading():
     app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3],"map_mods":True},show_current=lambda:None,
                         _scanning=True,_stash_scanning=False)
