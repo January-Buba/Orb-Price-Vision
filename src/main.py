@@ -23,6 +23,7 @@ import live_scan
 import map_info
 import map_watch
 import modules
+import price_floor
 import stash_layouts
 import tab_check
 import tkinter as tk
@@ -110,6 +111,35 @@ class Vision(Dashboard,Overlay):
         if hasattr(self,"live"):
             self.live.pause()
             self.watch.move(False)
+
+    def floor_bar(self,paint):
+        """Price buttons in the empty strip under the stash; paint(choice) redraws the labels."""
+        win=self.labels.bar=tk.Toplevel(self.root,bg=theme.BG,padx=6,pady=5,highlightthickness=1,highlightbackground=theme.LINE)
+        win.withdraw()
+        win.overrideredirect(True)
+        win.attributes("-topmost",True)
+        titles=[self.tr("Все","All"),*(self.local(f"{least} {currency}")+"+" for least,currency in price_floor.FLOORS)]
+        def show():
+            for old in win.winfo_children():
+                old.destroy()
+            for i,title in enumerate(titles):
+                button(win,title,lambda i=i:choose(i),i==self.cfg["stash_floor"],padx=2)
+            paint(self.cfg["stash_floor"])
+        def choose(i):
+            self.cfg["stash_floor"]=i
+            preferences.save(self.cfg)
+            show()
+        show()
+        win.update_idletasks()
+        ox,oy,w,h=screen_scan.capture_origin()
+        h=h or win.winfo_screenheight()
+        x,y=ox+max(0,round(.304*h-win.winfo_reqwidth()/2)),oy+round(.737*h)
+        win.geometry(f"+{x}+{y}")
+        win.deiconify()
+        win.update_idletasks()
+        desktop.transparent(win,False)
+        # A click on the buttons must not hide the labels.
+        self._panel_bounds=x,y,win.winfo_width(),win.winfo_height()
 
     def clip_action(self):
         if not self._busy:

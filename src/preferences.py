@@ -3,11 +3,12 @@ import math
 from pathlib import Path
 import storage
 import map_info
+import price_floor
 import theme
 import re
 from overlay import DEFAULT_CONFIG, CONFIG_PATH, sanitize_hotkeys
 
-DEFAULT_CONFIG.update(network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_ritual=True,live_runes=True,map_mods=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],theme=theme.DEFAULT,accent="")
+DEFAULT_CONFIG.update(network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_ritual=True,live_runes=True,map_mods=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],stash_floor=0,theme=theme.DEFAULT,accent="")
 PROFILES = storage.HOME / "profiles.json"
 
 
@@ -36,6 +37,8 @@ def clean(data):
         cfg["map_area"] = []
     if len(cfg["map_pos"])!=2 or not all(type(v) in (int,float) and 0<=v<=1 for v in cfg["map_pos"]):
         cfg["map_pos"] = []
+    if not 0<=cfg["stash_floor"]<=len(price_floor.FLOORS):
+        cfg["stash_floor"] = 0
     if cfg["ocr_lang"] not in ("auto","ru","en"):
         cfg["ocr_lang"]="auto"
     if cfg["lang"] not in ("ru", "en"):

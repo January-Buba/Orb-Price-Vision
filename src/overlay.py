@@ -544,7 +544,8 @@ def clamp_pill_left(left, width, screen_width, margin=2):
     return min(max(left, margin), screen_width - width - margin)
 
 
-def label_specs(slot_results, rates, highlight_best=False):
+def label_specs(slot_results, rates, highlight_best=False,
+                price=format_price):
     """Pure layout: [(x, y, text, color)] anchored bottom-right of slot.
 
     Per-stack total, Pierre's price rule via format_price. Color:
@@ -579,7 +580,7 @@ def label_specs(slot_results, rates, highlight_best=False):
             color = "#ffffff"
         else:
             color = "#b8ab90"
-        text = format_price(total, rates)
+        text = price(total, rates)
         if is_best:
             text = "★ " + text
             color = "#ffd75e"
@@ -1105,6 +1106,7 @@ class LabelOverlay:
         self.win = None
         self.canvas = None
         self.pill_rects = []   # capture coords, for masking
+        self.bar = None        # price buttons that leave with the labels
         self._gen = 0
         self._geom = None
 
@@ -1310,6 +1312,9 @@ class LabelOverlay:
     def hide(self):
         self.pill_rects = []
         self._geom = None
+        if self.bar is not None:
+            self.bar.destroy()
+            self.bar = None
         if self.win is not None:
             self.canvas.delete("all")
             self.win.withdraw()
@@ -1804,7 +1809,7 @@ class Overlay:
             self.show(title, text)
 
     def _show_scan_results(self, specs, unrecognized, totals,
-                           panel_title, panel_body):
+                           panel_title, panel_body, by_floor=None):
         """Final Ctrl+F results.
 
         Default (show_scan_panel off): labels + total pills only,
@@ -1812,13 +1817,15 @@ class Overlay:
         too. Either way Esc / click hide everything (timeout only
         if label_timeout_enabled):
         labels-only mode arms the same auto-hide with no panel
-        bounds, so any click clears the pills."""
+        bounds, so any click clears the pills. by_floor(choice)
+        gives the labels for a price button under the stash."""
         if getattr(self, "_defer_scan_results", False):
             # Smart scan may retry/fall back on the same screenshot:
             # capture, don't draw intermediate (possibly false)
             # labels; _smart_worker flushes only the final result.
             self._pending_scan_results.append(
-                (specs, unrecognized, totals, panel_title, panel_body))
+                (specs, unrecognized, totals, panel_title, panel_body,
+                 by_floor))
             return
         if hasattr(self,"local"):
             def localized(rows):
@@ -1833,7 +1840,11 @@ class Overlay:
         def _do():
             self.root.withdraw()
             self._panel_bounds = None
-            self.labels.draw(specs, unrecognized, totals)
+            if by_floor and hasattr(self, "floor_bar"):
+                self.floor_bar(lambda choice: self.labels.draw(
+                    localized(by_floor(choice)), unrecognized, totals))
+            else:
+                self.labels.draw(specs, unrecognized, totals)
             self._arm_auto_hide()
         self.root.after(0, _do)
 
@@ -2708,11 +2719,19 @@ class Overlay:
             # bottom) by default; full panel only with
             # "show_scan_panel": true in config.json.
             specs, unrec = [], []
+            by_floor = None
             if self.cfg.get("stash_labels", True):
                 all_slots = ((result.get("slots", []) if result else [])
                              + (inv_result.get("slots", [])
                                 if inv_result else []))
                 specs = label_specs(all_slots, ninja.rates)
+                if not inventory_only and result and result.get("slots"):
+                    import price_floor
+                    stash, bag = result["slots"], (
+                        inv_result or {}).get("slots", [])
+                    by_floor = lambda choice: (
+                        price_floor.specs(stash, ninja.rates, choice)
+                        + label_specs(bag, ninja.rates))
                 if self.cfg.get("stash_labels_unrecognized"):
                     unrec = ((result.get("unrecognized_rects", [])
                               if result else [])
@@ -2731,7 +2750,7 @@ class Overlay:
             self._show_scan_results(
                 specs, unrec, totals,
                 "Inventory scan" if inventory_only else "Stash scan",
-                "\n".join(lines))
+                "\n".join(lines), by_floor)
             if inventory_only:
                 # Occupied-but-unpriced (rare gear) still counts as
                 # handled: no slow reward fallback for it. Report
