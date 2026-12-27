@@ -264,7 +264,7 @@ class MapWatch:
     def tick(self):
         app=self.app
         self.token=app.root.after(150,self.tick)
-        chosen=app.cfg["map_area"]
+        chosen=app.cfg["map_mods"] and app.cfg["map_area"]
         if not self.results.empty():
             epoch,mods=self.results.get()
             self.busy=False

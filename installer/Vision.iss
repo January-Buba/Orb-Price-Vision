@@ -1,7 +1,7 @@
 [Setup]
 AppId=OrbPriceVision
 AppName=Orb Price Vision
-AppVersion=1.5.1
+AppVersion=1.5.2
 DefaultDirName={localappdata}\Programs\OrbPriceVision
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64

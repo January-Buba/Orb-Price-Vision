@@ -87,6 +87,11 @@ def rune_prices(img,layout,index):
     return found
 
 
+def reward_total(slots):
+    # Each recognised rectangle is one offer, even when several share a name.
+    return sum(slot["total"] for slot in slots)
+
+
 def rewards(slots,grid):
     x,y,dx,dy=grid
     rows=[]
@@ -94,7 +99,7 @@ def rewards(slots,grid):
         l,t,_,_=slot["rect"]
         coord=chr(65+round((l-x)/dx))+str(1+round((t-y)/dy))
         rows.append((coord,slot))
-    return sorted(rows,key=lambda a:(-a[1]["total"],a[0]))
+    return sorted(rows,key=lambda a:(-a[1]["total"],a[0][0],int(a[0][1:])))
 
 
 def game_rect():
@@ -120,7 +125,7 @@ class Analyzer:
         self.price_cache=None
         self.retry=0
 
-    def analyze(self,img,client,ritual=True):
+    def analyze(self,img,client,ritual=True,runes=True):
         price=client._cache
         if not price:
             return
@@ -130,7 +135,7 @@ class Analyzer:
             region=(round(x),round(y),round(x+12*dx),round(y+10*dy))
             kind="ritual"
         else:
-            layout=parchment(img)
+            layout=parchment(img) if runes else None
             if not layout:
                 self.last=None
                 return
@@ -211,8 +216,8 @@ class LiveView(LabelOverlay):
         left=round(min(w-width-12,x+13.3*dx))
         top=max(8,round(y-3.3*dy))
         rows=rewards(slots,grid)
-        row_h=min(round(39*scale),max(18,(h-top-20)//(len(rows)+1)))
-        limit=max(1,(h-top-20)//row_h-1)
+        row_h=min(round(39*scale),max(18,(h-top-20)//(len(rows)+2)))
+        limit=max(1,(h-top-20)//row_h-2)
         title=app.tr("Награды Ритуала","Ritual rewards")
         if len(rows)>limit:
             title+=f"   {limit}/{len(rows)}"
@@ -220,7 +225,7 @@ class LiveView(LabelOverlay):
         self.row_icons=[]
         rows=rows[:limit]
         right=left+width
-        bottom=top+(len(rows)+1)*row_h
+        bottom=top+(len(rows)+2)*row_h
         def box(x0,y0,x1,y1,color):
             c.create_rectangle(x0,y0,x1,y1,fill=color,outline="")
         def text(x,y,value,anchor="w",color=theme.INK,bold=False):
@@ -231,6 +236,10 @@ class LiveView(LabelOverlay):
         box(left,top,right,top+2,theme.ACCENT)
         text(left+14*scale,top+row_h/2,title,bold=True)
         text(right-14*scale,top+row_h/2,app.tr("Цена ↓","Price ↓"),"e",theme.ACCENT,True)
+        box(left,bottom-row_h,right,bottom,theme.SELECT)
+        text(left+14*scale,bottom-row_h/2,app.tr("Всего распознано","Total recognised")+f" · {len(slots)}",bold=True)
+        price_text(c,right-9*scale,bottom-row_h/2,text=game_text(app,format_price(reward_total(slots),rates)),
+                   anchor="e",font=("Segoe UI",-min(row_h-4,round(15*scale)),"bold"),fill=theme.MINT)
         for i,(coord,item) in enumerate(rows):
             y0=top+row_h*(i+1)
             cy=y0+row_h/2
@@ -307,7 +316,7 @@ class LiveScan:
                 with desktop.hidden_from_capture(ours):
                     img=ImageGrab.grab(bbox=(x,y,x+w,y+h),all_screens=True,include_layered_windows=False)
                 if game_rect()==area and epoch==self.epoch:
-                    result=self.reader.analyze(img if img.mode=="RGB" else img.convert("RGB"),client,self.app.cfg["live_ritual"])
+                    result=self.reader.analyze(img if img.mode=="RGB" else img.convert("RGB"),client,self.app.cfg["live_ritual"],self.app.cfg["live_runes"])
         except Exception:
             logging.exception("Live panel scan")
         finally:
@@ -316,7 +325,7 @@ class LiveScan:
     def tick(self):
         app=self.app
         self.token=app.root.after(125,self.tick)
-        area=game_rect() if app.cfg["live_scan"] and app.ninja._cache else None
+        area=game_rect() if (app.cfg["live_ritual"] or app.cfg["live_runes"]) and app.ninja._cache else None
         if area!=self.area:
             self.area=area
             self.epoch+=1

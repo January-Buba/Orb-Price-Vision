@@ -100,7 +100,7 @@ DEFAULT_CONFIG = {
     # reward pick. Set true to also open the full panel
     # window with the sorted item list + totals.
     "show_scan_panel": False,
-    # Ctrl+F results: hide labels + panel on any mouse click
+    # Ctrl+F results: hide labels + panel on a left/right/middle click
     # (e.g. swapping stash tab). Click-only by default — results stay
     # until a click (or Esc). A timeout is opt-in: it only applies
     # when "label_timeout_enabled" is true, so an old config carrying
@@ -400,14 +400,14 @@ def should_hide_on_click(now: float, armed_at, x: int, y: int,
 
 
 class GlobalClickWatcher:
-    """Windows WH_MOUSE_LL hook reporting mouse-button presses.
+    """Windows WH_MOUSE_LL hook reporting left/right/middle presses.
 
     Observe-only: the callback always forwards via CallNextHookEx, so
     clicks are never blocked or delayed beyond a trivial check, and
     nothing is sent to the game. Injected (synthetic) clicks are
     ignored. No-op off Windows. Runs its own message-loop thread."""
 
-    _DOWN_MESSAGES = (0x0201, 0x0204, 0x0207, 0x020B)  # L/R/M/X down
+    _DOWN_MESSAGES = (0x0201, 0x0204, 0x0207)  # L/R/M down; side buttons are often push-to-talk
     _LLMHF_INJECTED = 0x1
 
     def __init__(self, callback):
@@ -1918,9 +1918,13 @@ class Overlay:
         except (tk.TclError, ValueError):
             self.show("Orb Price Vision", self.tr("Нет нового предмета в буфере", "No new item in clipboard"))
             return
-        waystone = map_info.read(item)
+        waystone = self.cfg["map_mods"] and map_info.read(item)
         if waystone:
             self.show_map(waystone)
+            return
+        if not self.cfg["price_check"]:
+            if before is None:  # asked for with the button, so say why nothing is priced
+                self.show("Orb Price Vision", self.tr("Оценка предметов выключена на вкладке «Модули»", "Item prices are off on the Modules page"))
             return
         equipment=item.rarity in ("Rare","Magic","Unique") or (
             item.rarity=="Gem" and not item.base_type.startswith("Uncut "))
@@ -2178,7 +2182,7 @@ class Overlay:
                                             report_empty=False,
                                             inventory_only=True)
                 print(f"[smart] mode=inventory priced={priced}")
-                if not priced and inventory_alone:
+                if not priced and (inventory_alone or titled):
                     self.show("Orb Price Vision",self.tr("В инвентаре нет оценённых предметов","No priced inventory items"),auto_hide=True)
                 elif not priced:
                     print("[smart] inventory pass empty, reward fallback")

@@ -45,7 +45,7 @@ def test_warning_only_for_chosen_bosses_that_are_there():
     assert map_info.bosses(None,cfg)==map_info.bosses(("MapNecropolis",7),cfg)=={}
     assert map_info.bosses(("MapNecropolis",7),{"map_levels":{"boss-tycho-the-black-praetor":3}})
     assert map_info.bosses(("MapRiverside",7),{"map_levels":{zekoa:0}})=={}
-    assert game_log.is_map(("Conquerors_Docks_Endgame",7)) and not game_log.is_map(("G_Endgame_Town",1))
+    assert game_log.is_map(("Conquerors_Docks_Endgame",7)) and game_log.is_map(("Delirium_Act1Town",7)) and not game_log.is_map(("G_Endgame_Town",1))
 
 
 def test_list_follows_the_map():
@@ -81,7 +81,7 @@ def test_session_automatic_without_mod_region(tmp_path):
     login=b"2026/12/23 21:58:43 594663984 4f3e48c6 [INFO Client 18344] Connected to fra.login.pathofexile2.com\r\n"
     path.write_bytes(line("MapHive",7).replace(b"18344",b"12345"))
     app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),show_current=lambda:None,
-                        cfg={"map_area":[]},session=game_log.Session())
+                        cfg={"map_area":[],"map_mods":False},session=game_log.Session())
     watch=map_watch.MapWatch(app)
     def tick(data):
         with path.open("ab") as f:

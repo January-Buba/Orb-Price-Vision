@@ -41,6 +41,14 @@ def test_advanced():
             t.search_query(ITEM,{TOTAL:30},**options)
 
 
+def test_unknown_quotes_keep_missing_prices_separate():
+    from trade_hud import unique_quotes
+    from types import SimpleNamespace
+    prices=SimpleNamespace(lookup={"A":4,"B":2}.get)
+    assert unique_quotes(["A","B","C","A"],prices)==[("B",2),("A",4),("C",None)]
+    assert unique_quotes(["A"],None)==[("A",None)]
+
+
 def test_unknown_unique():
     item=t.parse_item("Класс предмета: Кольца\nРедкость: Уникальный\nЗолотое кольцо\n--------\nНеопознано")
     assert item.unidentified and "Andvarius" in t.candidates(item) and len(t.candidates(item))>=3

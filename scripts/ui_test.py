@@ -182,6 +182,26 @@ app.game_active=lambda:False
 app.cfg.update(original)
 app.win.deiconify()
 print("guest HUD OK")
+import modules
+app.render(0)
+app.render(8)
+app.win.update()
+def controls(parent):
+    for child in parent.winfo_children():
+        if isinstance(child,tk.Checkbutton):
+            yield child
+        yield from controls(child)
+switches=list(controls(app.main))
+assert len(switches)==len(modules.MODULES)==5
+for switch,(key,*_) in zip(switches,modules.MODULES):
+    previous=app.cfg[key]
+    switch.invoke()
+    assert app.cfg[key]!=previous and preferences.load()[key]!=previous
+    switch.invoke()
+    assert app.cfg[key]==previous and preferences.load()[key]==previous
+app.render(0)
+app.win.update()
+print("Modules OK")
 for factor in (1,1.25,1.5,1.75,2):
     app.root.tk.call("tk","scaling",factor*96/72)
     width=min(1920,int(1080*factor))

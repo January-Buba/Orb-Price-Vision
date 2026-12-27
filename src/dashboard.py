@@ -11,6 +11,7 @@ import desktop
 import lexicon
 import map_info
 import game_log
+import modules
 from overlay import display_hotkey, format_price
 from price_sources import EXCHANGE_CATEGORIES, UNIQUE_CATEGORIES
 
@@ -131,7 +132,7 @@ class Dashboard:
         if self.page==1:
             self.populate()
 
-    pages=(0,1,7,5,6,3,4)
+    pages=(0,1,7,5,8,6,3,4)
     appraisal=None
 
     def open_appraisal(self,item):
@@ -166,11 +167,11 @@ class Dashboard:
         label(brand,"V I S I O N",9,theme.ACCENT,True)
         row(side,theme.FIELD,padx=16,pady=(0,12)).config(height=1)
         self.names={0:t("Обзор","Overview"),1:t("Рынок","Market"),3:t("Настройки","Settings"),
-                    4:t("Диагностика","Diagnostics"),5:t("Моды карт","Map mods"),6:t("Тема","Theme"),7:t("Оценка","Appraisal")}
+                    4:t("Диагностика","Diagnostics"),5:t("Моды карт","Map mods"),6:t("Тема","Theme"),8:t("Модули","Modules"),7:t("Оценка","Appraisal")}
         for i in self.pages:
             if i==6:
                 row(side,theme.FIELD,padx=16,pady=10).config(height=1)
-            code=(0xE80F,0xE9D2,0,0xE713,0xE9D9,0xE707,0xE790,0xE721)[i]
+            code=(0xE80F,0xE9D2,0,0xE713,0xE9D9,0xE707,0xE790,0xE721,0xECA5)[i]
             self.nav_icons[i]=[symbol(side,code,23,color) for color in (theme.SOFT,theme.ACCENT)]
             b=button(side,"   "+self.names[i],
                      lambda i=i: self.render(i) if i!=self.page else None,
@@ -180,7 +181,7 @@ class Dashboard:
             b.config(anchor="w",compound="left",pady=8,font=("Segoe UI Semibold",11))
             b.bind("<Enter>",lambda e:e.widget.config(bg=theme.HOVER,fg=theme.INK))
             b.bind("<Leave>",lambda e,i=i:self.highlight(i))
-        label(side,"  v1.5.1    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
+        label(side,"  v1.5.2    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
         button(side,t("В трей","To tray"),self.to_tray,side="bottom",fill="x",padx=12)
         button(side,t("Горячие клавиши","Hotkeys"),self.settings_panel,side="bottom",fill="x",padx=12,pady=8)
         self.host=tk.Frame(self.win,bg=theme.BG)
@@ -227,7 +228,7 @@ class Dashboard:
             label(header,self.names[page],22,theme.INK,True,side="left")
             self.status=label(header,"",10,theme.MINT,side="right",pady=6)
             self.status.config(bg=theme.PANEL,padx=12,pady=6)
-            {0:self.home,1:self.market,3:self.settings,4:self.help,5:self.map_mods,6:self.themes,7:self.appraisal_page}[page]()
+            {0:self.home,1:self.market,3:self.settings,4:self.help,5:self.map_mods,6:self.themes,8:self.modules_page,7:self.appraisal_page}[page]()
             if page in (0,1):
                 self.cached[page]=(self.main,self.status)
         self.indicator()
@@ -239,6 +240,18 @@ class Dashboard:
                 self.main.focus_set()
                 if previous not in self.cached or self.cached[previous][0] is not old:
                     old.destroy()
+
+    def modules_page(self):
+        t=self.tr
+        label(self.main,t("Изменения действуют сразу. Клавиши выключенного модуля не работают.","Changes apply at once. The keys of a disabled module do nothing."),9,theme.SOFT,pady=(0,8))
+        for key,hotkey,title,about in modules.MODULES:
+            card=row(self.main,theme.PANEL,pady=2)
+            on=tk.BooleanVar(value=self.cfg[key])
+            top=row(card,padx=12,pady=(2,0))
+            tk.Checkbutton(top,text=t(*title),variable=on,command=lambda key=key,on=on:self.set_module(key,on.get()),bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,
+                           activebackground=theme.PANEL,activeforeground=theme.ACCENT,font=("Segoe UI",11,"bold"),pady=0).pack(side="left")
+            label(top,self.local(display_hotkey(self.hotkeys[hotkey])) if hotkey else t("само, раз в 1,5 с","automatic, every 1.5 s"),10,theme.ACCENT,True,side="right")
+            label(card,t(*about),9,theme.SOFT,padx=(38,12),pady=(0,4)).config(wraplength=max(400,self.win.winfo_width()-310))
 
     def league_title(self,league):
         return self.tr({"Conquerors of Wraeclast":"Завоеватели Рэкласта","Standard":"Стандарт","Hardcore":"Хардкор"}.get(league,league),league)
@@ -376,6 +389,10 @@ class Dashboard:
             ("scan",0xE722,t("Оценить по снимку","Scan screen")),
             ("loot_new_map",0xE8AB,t("Следующая карта","Next map")),
             ("hide",0xE890,t("Скрыть метки и HUD","Hide labels and HUD")))):
+            if not modules.key_works(self.cfg,"hotkey_"+key):
+                continue
+            if key=="price_check" and not self.cfg["price_check"]:
+                info=t("Путевой камень","Waystone")
             col=i%2
             shortcuts.columnconfigure(col,weight=1,uniform="commands")
             tile=tk.Frame(shortcuts,bg=theme.SIDE,cursor="hand2")
@@ -387,7 +404,8 @@ class Dashboard:
             label(tile,info,11,theme.INK,side="left")
             for part in (tile,*tile.winfo_children()):
                 part.bind("<Button-1>",lambda e:self.settings_panel())
-        label(m,t("Автоскан • "+("Дары и рунотворческие" if self.cfg["live_ritual"] else "Рунотворческие")+" комбинации каждые 1,5 с в активной игре","Auto-scan • "+("Favours and " if self.cfg["live_ritual"] else "")+"Runeshape every 1.5 s while the game is active") if self.cfg["live_scan"] else t("Автоскан отключён","Auto-scan disabled"),9,theme.SOFT,pady=10)
+        auto=[t(*names) for key,names in (("live_ritual",("Дары","Favours")),("live_runes",("рунотворческие комбинации","Runeshape"))) if self.cfg[key]]
+        label(m,t("Автоскан • ","Auto-scan • ")+t(" и "," and ").join(auto)+t(" каждые 1,5 с в активной игре"," every 1.5 s while the game is active") if auto else t("Автоскан отключён","Auto-scan disabled"),9,theme.SOFT,pady=10)
 
     def table(self, headers):
         box = tk.Frame(self.main,bg=theme.BG)
@@ -534,8 +552,12 @@ class Dashboard:
         button(bar,t("Сбросить всё","Reset all"),self.reset_mods,padx=0)
         self.note=label(self.main,"",9,theme.SOFT,pady=(10,0))
         place=row(self.main,side="bottom",pady=(8,0))
-        button(place,t("Выбрать область на карте","Mark the list on a map"),self.pick_map_area,not self.cfg["map_area"])
-        if self.cfg["map_area"]:
+        area=self.cfg["map_mods"] and self.cfg["map_area"]
+        if self.cfg["map_mods"]:
+            button(place,t("Выбрать область на карте","Mark the list on a map"),self.pick_map_area,not area)
+        else:
+            button(place,t("Включить модуль","Enable module"),lambda:(self.set_module("map_mods",True),self.render()),True)
+        if area:
             button(place,t("Передвинуть","Move"),self.move_map)
             button(place,t("Убрать","Remove"),lambda:self.set_map_area([]))
         self.map_state=label(place,t("Панель на карте выключена","Panel on maps is off"),9,theme.SOFT,side="left",padx=8)
@@ -544,7 +566,7 @@ class Dashboard:
         button(tools,t("Исключить","Exclude"),lambda:self.set_mods(hide=True))
         for level in map_info.LEVELS:
             button(tools,str(level),lambda level=level:self.set_mods(level=level),padx=(0,3)).config(fg=map_info.COLORS[level])
-        self.now=tk.Frame(self.main,bg=theme.PANEL,padx=12,pady=8) if self.cfg["map_area"] else None
+        self.now=tk.Frame(self.main,bg=theme.PANEL,padx=12,pady=8) if area else None
         if self.now:
             self.now.pack(side="right",anchor="n",padx=(12,0),pady=12)
         self.table((t("Свойство","Modifier"),t("Раздел","Section"),t("Опасность","Danger")))
@@ -694,7 +716,6 @@ class Dashboard:
             field(short,variables[k],6)
         options=row(m,theme.PANEL,pady=8)
         for i,(k,title) in enumerate([
-            ("live_scan",t("Автоскан раз в 1,5 с","Auto-scan every 1.5 s")),("live_ritual",t("Автоскан: Ритуал","Auto-scan: Ritual")),
             ("compact",t("Компактная панель","Compact panel")),("locked",t("Закрепить панель","Lock panel")),
             ("through",t("Пропускать клики","Click through")),("hide_on_click",t("Скрывать метки по клику","Hide labels on click")),
             ("show_scan_panel",t("Сводка сканирования","Scan summary")),("stash_labels",t("Подписи цен","Price labels")),
@@ -767,7 +788,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","1.5.1   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","1.5.2   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:

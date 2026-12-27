@@ -22,6 +22,7 @@ import screen_scan
 import live_scan
 import map_info
 import map_watch
+import modules
 import stash_layouts
 import tab_check
 import tkinter as tk
@@ -88,6 +89,8 @@ class Vision(Dashboard,Overlay):
         actions={**super()._action_handlers(),"hotkey_map":self.toggle_map}
         def contextual(key,fn):
             def invoke():
+                if not modules.key_works(self.cfg,key):
+                    return
                 game=self.game_active()
                 if game or self.win.focus_displayof() is not None or key=="hotkey_hide":
                     if game:
@@ -100,6 +103,16 @@ class Vision(Dashboard,Overlay):
                     fn()
             return invoke
         return {key:contextual(key,fn) for key,fn in actions.items()}
+
+    def set_module(self,key,on):
+        self.cfg[key]=on
+        preferences.save(self.cfg)
+        cached=self.cached.pop(0,None)
+        if cached:
+            cached[0].destroy()
+        if hasattr(self,"live"):
+            self.live.pause()
+            self.watch.move(False)
 
     def clip_action(self):
         if not self._busy:

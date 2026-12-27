@@ -28,6 +28,13 @@ def price_groups(quotes,rates):
     return [(show(band.middle),band.used) for band,show in price_bands(quotes,rates)]
 
 
+def unique_quotes(names,prices):
+    # A base can match several uniques. Unknown prices are never zero-valued offers.
+    rows=[(name,prices.lookup(name) if prices else None) for name in dict.fromkeys(names)]
+    rows.sort(key=lambda pair:(pair[1] is None,pair[1],pair[0]))
+    return rows
+
+
 class TradeHUD:
     """One view per copied item. Queries and pagination only follow user actions."""
     def __init__(self,app,item):
@@ -119,19 +126,23 @@ class TradeHUD:
     def unknown(self,offset=0):
         self.clear()
         t=self.t
-        names=trade.candidates(self.item)
-        def value(name):
-            return self.prices.lookup(name) if self.prices else None
-        names=sorted(names,key=lambda name:value(name) or float("inf"))
+        variants=unique_quotes(trade.candidates(self.item),self.prices)
+        priced=[value for _,value in variants if value is not None]
         self.label(self.row(),t("Неопознанный предмет","Unidentified item"),theme.ACCENT,True,side="left")
         self.label(self.row(),t("Возможные варианты по базе · точное имя неизвестно","Possible base matches · exact name unknown")
-                   if names else t("В справочнике нет вариантов для этой базы","No known variants for this base"),theme.SOFT,side="left")
-        for i,name in enumerate(names[offset:offset+7]):
-            price=value(name)
+                   if variants else t("В справочнике нет вариантов для этой базы","No known variants for this base"),theme.SOFT,side="left")
+        if variants:
+            bar=self.row(theme.PANEL)
+            self.label(bar,t("С ценой","Priced")+f"  {len(priced)} / {len(variants)}",theme.SOFT,side="left",padx=8,pady=6)
+            if priced:
+                bounds=[priced[0]] if priced[0]==priced[-1] else [priced[0],priced[-1]]
+                span=" – ".join(self.app.local(format_price(p,self.prices.rates)) for p in bounds)
+                self.label(bar,span,theme.MINT,True,side="right",padx=8)
+        for i,(name,price) in enumerate(variants[offset:offset+7]):
             self.line(self.parent,self.app.item_title(name),
                       format_price(price,self.prices.rates) if price else "—",i,
                       lambda name=name:self.variant(name))
-        self.pager(len(names),offset,7,self.unknown)
+        self.pager(len(variants),offset,7,self.unknown)
 
     def variant(self,name):
         from dataclasses import replace

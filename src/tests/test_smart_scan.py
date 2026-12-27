@@ -85,6 +85,24 @@ def test_ctrl_f_only_smart_scan():
     assert "hotkey_stash_scan" not in overlay.DEFAULT_CONFIG
 
 
+def test_confirmed_inventory_empty_never_falls_back_to_world():
+    from unittest.mock import Mock
+    ov=overlay.Overlay.__new__(overlay.Overlay)
+    ov._scanning=ov._stash_scanning=True
+    ov.show=Mock()
+    ov.tr=lambda ru,en:en
+    ov._probe_window=Mock(return_value=dict(mode="inventory",inventory=True,stash_slots=[],
+                                           inventory_alone=False,titled=True,printed=None,inv_grid=[]))
+    ov._stash_worker=Mock(return_value=0)
+    ov._scan_worker=Mock()
+    from unittest.mock import patch
+    with patch.object(overlay,"capture_screen",return_value=types.SimpleNamespace(width=W,height=1440)):
+        ov._smart_worker()
+    ov._stash_worker.assert_called_once()
+    ov._scan_worker.assert_not_called()
+    assert "inventory" in ov.show.call_args.args[1]
+
+
 def test_smart_worker_fallback_same_screenshot():
     ov = overlay.Overlay.__new__(overlay.Overlay)
     ov._scanning = ov._stash_scanning = True
