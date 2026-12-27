@@ -149,6 +149,8 @@ class Vision(Dashboard,Overlay):
         if (cfg["profile"],cfg["league"])!=(self.cfg["profile"],self.cfg["league"]):
             self.appraisal=None
             self.last_appraised=None
+            self.stash_snapshot=()
+            self.filter_draft=(None,None,"")
         if (cfg["network"],cfg["league"])!=(self.cfg["network"],self.cfg["league"]):
             self.ninja.stop.set()
             self.ninja=NinjaClient(cfg["league"],cfg["ninja_ttl_seconds"])
@@ -407,6 +409,11 @@ class Vision(Dashboard,Overlay):
         for i in self.pages:
             self.render(i)
             self.win.update()
+            if i==9:
+                for index in range(len(self.tools.views)):
+                    self.tools.open(index)
+                    self.win.update()
+                result["tools"]=len(self.tools.views)
             if "--screens" in sys.argv:
                 hwnd=desktop.u.GetParent(self.win.winfo_id())
                 ImageGrab.grab(window=hwnd).save(storage.HOME/f"page{i}.png")

@@ -28,6 +28,7 @@ class Session:
 
     def reset(self):
         self.started=time.monotonic()
+        self.paused=None
         self.maps={}
         self.number=0
         self.manual=False
@@ -47,8 +48,16 @@ class Session:
                 self.manual=False
             self.number=self.maps[area]
 
+    def toggle_pause(self):
+        if self.paused is None:
+            self.paused=time.monotonic()
+        else:
+            self.started+=time.monotonic()-self.paused
+            self.paused=None
+
     def values(self):
-        minutes,seconds=divmod(int(time.monotonic()-self.started),60)
+        now=time.monotonic() if self.paused is None else self.paused
+        minutes,seconds=divmod(int(now-self.started),60)
         hours,minutes=divmod(minutes,60)
         return f"{hours:02}:{minutes:02}:{seconds:02}", f"#{self.number}" if self.number else "—"
 

@@ -29,7 +29,24 @@ def bounds(low,high,unit,rates):
     return tuple(value/factor if value is not None else None for value in (lo,hi))
 
 
-def select(categories,query,category,stars,only_stars,limits):
+def read_aliases(path):
+    if path.stat().st_size>1048576:
+        raise ValueError("size")
+    aliases={}
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name,sep,words=line.partition("\t")
+        if not sep or not name.strip() or not words.strip():
+            raise ValueError("format")
+        key=lexicon.fold(name)
+        aliases[key]=(aliases.get(key,"")+" "+lexicon.fold(words)).strip()
+    if not aliases:
+        raise ValueError("empty")
+    return aliases
+
+
+def select(categories,query,category,stars,only_stars,limits,aliases=None):
     lo,hi=limits
     words=lexicon.fold(query).split()
     for group,items in categories.items():
@@ -44,6 +61,8 @@ def select(categories,query,category,stars,only_stars,limits):
                 continue
             if words:
                 text=search_text(name)
+                if aliases:
+                    text+=" "+aliases.get(lexicon.fold(name),"")
                 if not all(word in text for word in words):
                     continue
             yield name,group,value

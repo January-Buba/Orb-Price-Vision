@@ -94,6 +94,7 @@ class Dashboard:
         self.query = tk.StringVar()
         self.category = tk.StringVar(value="∗")
         self.favorite_only = False
+        self.aliases=storage.read(storage.HOME/"aliases.json",{})
         self.price_min=tk.StringVar()
         self.price_max=tk.StringVar()
         self.price_unit="divine"
@@ -138,7 +139,7 @@ class Dashboard:
         if self.page==1:
             self.populate()
 
-    pages=(0,1,7,5,8,6,3,4)
+    pages=(0,1,7,5,9,8,6,3,4)
     appraisal=None
 
     def open_appraisal(self,item):
@@ -173,21 +174,21 @@ class Dashboard:
         label(brand,"V I S I O N",9,theme.ACCENT,True)
         row(side,theme.FIELD,padx=16,pady=(0,12)).config(height=1)
         self.names={0:t("Обзор","Overview"),1:t("Рынок","Market"),3:t("Настройки","Settings"),
-                    4:t("Диагностика","Diagnostics"),5:t("Моды карт","Map mods"),6:t("Тема","Theme"),8:t("Модули","Modules"),7:t("Оценка","Appraisal")}
+                    4:t("Диагностика","Diagnostics"),5:t("Моды карт","Map mods"),6:t("Тема","Theme"),9:t("Инструменты","Tools"),8:t("Модули","Modules"),7:t("Оценка","Appraisal")}
         for i in self.pages:
             if i==6:
                 row(side,theme.FIELD,padx=16,pady=10).config(height=1)
-            code=(0xE80F,0xE9D2,0,0xE713,0xE9D9,0xE707,0xE790,0xE721,0xECA5)[i]
+            code=(0xE80F,0xE9D2,0,0xE713,0xE9D9,0xE707,0xE790,0xE721,0xECA5,0xE90F)[i]
             self.nav_icons[i]=[symbol(side,code,23,color) for color in (theme.SOFT,theme.ACCENT)]
             b=button(side,"   "+self.names[i],
                      lambda i=i: self.render(i) if i!=self.page else None,
                      side="top",fill="x",padx=12,pady=2)
             self.nav[i]=b
             b.marker=tk.Frame(b,width=3,bg=theme.ACCENT)
-            b.config(anchor="w",compound="left",pady=8,font=("Segoe UI Semibold",11))
+            b.config(anchor="w",compound="left",pady=6,font=("Segoe UI Semibold",11))
             b.bind("<Enter>",lambda e:e.widget.config(bg=theme.HOVER,fg=theme.INK))
             b.bind("<Leave>",lambda e,i=i:self.highlight(i))
-        label(side,"  v1.6.0    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
+        label(side,"  v2.0.0    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
         button(side,t("В трей","To tray"),self.to_tray,side="bottom",fill="x",padx=12)
         button(side,t("Горячие клавиши","Hotkeys"),self.settings_panel,side="bottom",fill="x",padx=12,pady=8)
         self.host=tk.Frame(self.win,bg=theme.BG)
@@ -234,7 +235,7 @@ class Dashboard:
             label(header,self.names[page],22,theme.INK,True,side="left")
             self.status=label(header,"",10,theme.MINT,side="right",pady=6)
             self.status.config(bg=theme.PANEL,padx=12,pady=6)
-            {0:self.home,1:self.market,3:self.settings,4:self.help,5:self.map_mods,6:self.themes,8:self.modules_page,7:self.appraisal_page}[page]()
+            {0:self.home,1:self.market,3:self.settings,4:self.help,5:self.map_mods,6:self.themes,9:self.tools_page,8:self.modules_page,7:self.appraisal_page}[page]()
             if page in (0,1):
                 self.cached[page]=(self.main,self.status)
         self.indicator()
@@ -246,6 +247,10 @@ class Dashboard:
                 self.main.focus_set()
                 if previous not in self.cached or self.cached[previous][0] is not old:
                     old.destroy()
+
+    def tools_page(self):
+        from tools_page import Tools
+        self.tools=Tools(self)
 
     def modules_page(self):
         t=self.tr
@@ -303,6 +308,9 @@ class Dashboard:
         if not values[self.base_currency]:
             self.base_currency=0
         snapshot=(values,self.base_currency)
+        pause=self.tr("Пауза","Pause") if self.session.paused is None else self.tr("Продолжить","Resume")
+        if self.pause_button["text"]!=pause:
+            self.pause_button.config(text=pause)
         if self.exchange_snapshot==snapshot:
             return
         self.exchange_snapshot=snapshot
@@ -385,6 +393,11 @@ class Dashboard:
             strip.columnconfigure(i,weight=1,uniform="stats")
             card.icon=symbol(card,(0xE823,0xE81E)[i],38,theme.MINT if not i else theme.ACCENT)
             tk.Label(card,image=card.icon,bg=theme.PANEL,padx=4,pady=4).pack(side="left",padx=(16,2))
+            if i==0:
+                def pause():
+                    self.session.toggle_pause()
+                    self.refresh_home()
+                self.pause_button=button(card,"",pause,side="right",padx=10)
             label(card,name,10,theme.SOFT,padx=14,pady=(11,2))
             self.stat_values.append(label(card,"",16,theme.INK,True,padx=14,pady=(0,12)))
         self.refresh_home()
@@ -466,6 +479,19 @@ class Dashboard:
             self.price_unit=units[currency.current()]
             self.populate()
         currency.bind("<<ComboboxSelected>>",change_unit)
+        def aliases():
+            path=filedialog.askopenfilename(parent=self.win,filetypes=[("TSV","*.tsv")],
+                title=t("Имя EN и синонимы через табуляцию","English name, tab, aliases"))
+            if path:
+                try:
+                    words=market_filter.read_aliases(Path(path))
+                    storage.write(storage.HOME/"aliases.json",words)
+                except (ValueError,OSError):
+                    messagebox.showerror("Orb Price Vision",t("Нужен TSV в UTF-8. Пример строки: Chaos Orb\tхаоска","Use UTF-8 TSV, e.g. Chaos Orb\tchaos"),parent=self.win)
+                    return
+                self.aliases=words
+                self.populate()
+        button(prices,t("Импорт TSV","Import TSV"),aliases)
         button(prices,t("Сбросить всё","Reset all"),self.reset_market,side="right",padx=0)
         self.note=label(self.main,"",9,theme.SOFT,pady=(10,0))
         self.table((t("Предмет","Item"),t("Категория","Category"),t("Цена","Price")))
@@ -486,6 +512,10 @@ class Dashboard:
         if selection and self.market_snapshot and int(selection[0])<len(self.results):
             name=self.results[int(selection[0])][0]
             text=self.item_title(name)[:35]
+            previous=getattr(self.ninja,"previous",None)
+            old=previous.lookup(name) if previous and previous.league==self.market_snapshot.league else None
+            if old:
+                text+=self.tr("   ·   с обновления ","   ·   since refresh ")+f"{self.results[int(selection[0])][2]/old-1:+.1%}"
             points=self.market_snapshot.trends.get(name.lower(),[])
             samples=[(i,p) for i,p in enumerate(points) if p is not None]
             if len(samples)>1:
@@ -703,7 +733,7 @@ class Dashboard:
         try:
             limits=market_filter.bounds(*criteria[2:5],rates)
             rows=list(market_filter.select(self.market_snapshot.categories if self.market_snapshot else {},
-                                           q,cat,stars,self.favorite_only,limits))
+                                           q,cat,stars,self.favorite_only,limits,self.aliases))
             self.note.config(fg=theme.SOFT,text=f"{len(rows)}   ·   "+t("Поиск по словам RU/EN • Двойной щелчок — в избранное","RU/EN keyword search • Double click to toggle favourite")+"    ·    "+self.local(n.age_text()))
         except ValueError as exc:
             rows=[]
@@ -842,7 +872,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","1.6.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","2.0.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:

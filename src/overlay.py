@@ -1370,6 +1370,17 @@ class LootTracker:
                              "map": self.current_map})
         self._save()
 
+    def undo_last(self):
+        if not self.entries:
+            return
+        entry=self.entries.pop()
+        for group in self.maps:
+            if group.get("map")==entry.get("map"):
+                group["items"]=max(0,group.get("items",1)-1)
+                group["divine"]=max(0,group["divine"]-entry["divine"])
+                break
+        self._save()
+
     def new_map(self, now: float | None = None) -> dict:
         """Close current map, start the next. Returns closed map."""
         now = now or time.time()
@@ -1833,7 +1844,7 @@ class Overlay:
             self.show(title, text)
 
     def _show_scan_results(self, specs, unrecognized, totals,
-                           panel_title, panel_body):
+                           panel_title, panel_body, snapshot=()):
         """Final Ctrl+F results.
 
         Default (show_scan_panel off): labels + total pills only,
@@ -1847,8 +1858,9 @@ class Overlay:
             # capture, don't draw intermediate (possibly false)
             # labels; _smart_worker flushes only the final result.
             self._pending_scan_results.append(
-                (specs, unrecognized, totals, panel_title, panel_body))
+                (specs, unrecognized, totals, panel_title, panel_body, snapshot))
             return
+        self.stash_snapshot=snapshot
         if hasattr(self,"local"):
             def localized(rows):
                 return [(x,y,game_text(self,text),*rest) for x,y,text,*rest in rows]
@@ -1995,6 +2007,7 @@ class Overlay:
             return
         busy = self._scanning or self._stash_scanning
         if not busy:
+            self.stash_snapshot=()
             self._scanning = True
             self._stash_scanning = True
         def _start():
@@ -2794,11 +2807,12 @@ class Overlay:
                 entries.append(("Stash",result,(0.13,0.78),"stash"))
             if inv_result and inv_result["total_value"]>0:
                 entries.append(("Inventory",inv_result,(0.82,0.86),"gold"))
+            from workshop import snapshot
             totals=total_pill_specs(entries,img.size,ninja.rates)
             self._show_scan_results(
                 specs, unrec, totals,
                 "Inventory scan" if inventory_only else "Stash scan",
-                "\n".join(lines))
+                "\n".join(lines),snapshot(None if inventory_only else result,inv_result))
             if inventory_only:
                 # Occupied-but-unpriced (rare gear) still counts as
                 # handled: no slow reward fallback for it. Report

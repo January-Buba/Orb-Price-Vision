@@ -181,6 +181,7 @@ class NinjaClient:
         # smaller explicit value is honored.
         self.ttl = max(30, min(int(ttl_seconds), MAX_TTL_SECONDS))
         self._cache: NinjaPrices | None = None
+        self.previous=None
         self._lock = threading.Lock()
         self._refreshing = False
         self._etags: dict = {}       # (kind, cat) -> ETag
@@ -465,6 +466,7 @@ class NinjaClient:
                         if name.lower() in self._cache.trends:
                             out.trends.setdefault(name.lower(),self._cache.trends[name.lower()])
             out.rates = out.rates or self._cache.rates
+        self.previous=self._cache
         self._cache = out
         try:
             storage.write(self.snapshot, asdict(out))

@@ -221,6 +221,45 @@ for switch,(key,*_) in zip(switches,modules.MODULES):
 app.render(0)
 app.win.update()
 print("Modules OK")
+import time
+app.ninja._cache=NinjaPrices(app.cfg["league"],categories={"Currency":[("Chaos Orb",0.05),("Divine Orb",1)]},
+                             rates={"chaos":20,"exalted":300},fetched_at=time.time())
+app.stash_snapshot=((0,"Chaos Orb",2,.1,(20,40,70,70)),)
+app.render(9)
+def descendants(parent):
+    for child in parent.winfo_children():
+        yield child
+        yield from descendants(child)
+for i in range(len(app.tools.views)):
+    app.tools.open(i)
+    app.win.update()
+    if i==0:
+        assert len(app.tools.tree.get_children())==1
+    if i==1:
+        target=storage.HOME/"export.filter"
+        def press(name):
+            next(c for c in descendants(app.tools.body) if isinstance(c,tk.Button) and c["text"]==name).invoke()
+        press("Создать правила")
+        app.win.update()
+        with patch("tools_page.filedialog.asksaveasfilename",return_value=str(target)):
+            press("Экспорт копии")
+        assert "Divine Orb" in target.read_text(encoding="utf8")
+    if i in (2,3,4):
+        assert len(app.tools.tree.get_children())>0
+    if i==3:
+        first=app.tools.tree.get_children()[0]
+        app.tools.tree.selection_set(first)
+        app.tools.tree.focus_force()
+        app.tools.tree.event_generate("<Return>")
+        app.win.update()
+        assert first not in app.tools.tree.get_children()
+    if i==4:
+        assert len(app.tools.tree.get_children())==106
+        app.tools.tree.focus_force()
+        app.tools.tree.event_generate("<Return>")
+        app.win.update()
+        assert any(p.name.startswith("campaign-") for p in storage.HOME.glob("*.json"))
+print("Tools OK")
 for factor in (1,1.25,1.5,1.75,2):
     app.root.tk.call("tk","scaling",factor*96/72)
     width=min(1920,int(1080*factor))
@@ -230,6 +269,12 @@ for factor in (1,1.25,1.5,1.75,2):
         app.render(page)
         app.win.update()
         assert app.main.winfo_ismapped()
+        if page==9:
+            for index in range(len(app.tools.views)):
+                app.tools.open(index)
+                app.win.update()
+                for part in app.tools.body.winfo_children():
+                    assert part.winfo_ismapped(),(factor,index,part)
         if page==0:
             cards=[c[0] for c in app.exchange_cards]
             gaps=[b.winfo_x()-a.winfo_x()-a.winfo_width() for a,b in zip(cards,cards[1:])]
