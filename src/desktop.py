@@ -127,7 +127,8 @@ class Tray:
         _fields_ = [("size",w.DWORD),("window",w.HWND),("id",w.UINT),
                     ("flags",w.UINT),("message",w.UINT),("icon",w.HICON),("tip",c.c_wchar*128)]
 
-    def __init__(self, win, icon, restore):
+    def __init__(self, win, icon, restore, exit_app, tr):
+        self.exit_app,self.tr=exit_app,tr
         self.win=win
         self.restore=restore
         self.hwnd=w.HWND(u.GetParent(win.winfo_id()))
@@ -148,17 +149,38 @@ class Tray:
 
     def dispatch(self, hwnd, message, wp, lp):
         if message==0x8145:
-            if lp in (0x202,0x205):
+            if lp==0x202:
                 self.win.after_idle(self.restore)
+            elif lp==0x205:
+                self.win.after_idle(self.menu)
             return 0
         if message==self.restart:
             self.send(0)
         return u.CallWindowProcW(c.c_void_p(self.previous),w.HWND(hwnd),message,c.c_size_t(wp),c.c_ssize_t(lp))
 
+    def menu(self):
+        if not self.previous:return
+        u.CreatePopupMenu.restype=w.HMENU
+        menu=w.HMENU(u.CreatePopupMenu())
+        if not menu:return
+        try:
+            u.AppendMenuW(menu,0,1,self.tr("Открыть","Open"))
+            u.AppendMenuW(menu,0,2,self.tr("Выход","Exit"))
+            point=w.POINT()
+            u.GetCursorPos(c.byref(point))
+            u.SetForegroundWindow(self.hwnd)
+            action=u.TrackPopupMenu(menu,0x102,point.x,point.y,0,self.hwnd,None)
+            u.PostMessageW(self.hwnd,0,0,0)
+        finally:
+            u.DestroyMenu(menu)
+        if action==1:self.restore()
+        elif action==2:self.exit_app()
+
     def stop(self):
         self.send(2)
         if self.previous:
             u.SetWindowLongPtrW(self.hwnd,-4,c.c_void_p(self.previous))
+            self.previous=None
         if self.icon:
             u.DestroyIcon(w.HICON(self.icon))
 

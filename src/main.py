@@ -17,6 +17,7 @@ from PIL import Image, ImageGrab, ImageTk
 import desktop
 import storage
 import preferences
+import updates
 import locales
 import lexicon
 import screen_scan
@@ -229,10 +230,11 @@ class Vision(Dashboard,Overlay):
             messagebox.showinfo("Orb Price Vision",self.tr("Дождитесь окончания обработки","Wait for processing"),parent=self.win)
             return False
         cfg=preferences.clean(data)
+        network_changed=cfg["network"]!=self.cfg["network"]
         if cfg["network"] and not self.cfg["network"]:
             if not messagebox.askyesno("poe.ninja",self.tr(
-                "Подключить цены и значки poe.ninja? При включённом автопоиске Alt+E отправляет на рынок PoE 2 лигу и фильтры вещи. Снимки и полный текст из буфера остаются на ПК.",
-                "Enable poe.ninja prices and icons? With auto-search enabled, Alt+E sends league and item filters to PoE 2 trade. Screens and full clipboard text stay local."),parent=self.win):
+                "Подключить цены и значки poe.ninja и проверку новых версий на GitHub? При включённом автопоиске Alt+E отправляет на рынок PoE 2 лигу и фильтры вещи. Снимки и полный текст из буфера остаются на ПК.",
+                "Enable poe.ninja prices, icons and GitHub update checks? With auto-search enabled, Alt+E sends league and item filters to PoE 2 trade. Screens and full clipboard text stay local."),parent=self.win):
                 return False
         if hasattr(self,'live'):
             self.live.pause()
@@ -260,6 +262,7 @@ class Vision(Dashboard,Overlay):
         self.root.attributes("-alpha",cfg["opacity"])
         self.shell_key=None
         self.render(0)
+        if network_changed and hasattr(self,"live"):updates.check(self)
         return True
 
     def check_tab(self):
@@ -470,7 +473,12 @@ class Vision(Dashboard,Overlay):
 
     def to_tray(self):
         if self.tray is None:
-            self.tray=desktop.Tray(self.win,self.icon,self.restore)
+            try:
+                self.tray=desktop.Tray(self.win,self.icon,self.restore,self.exit_app,self.tr)
+            except OSError:
+                if messagebox.askyesno("Orb Price Vision",self.tr("Трей недоступен. Выйти?","Tray unavailable. Exit?"),parent=self.win):
+                    self.exit_app()
+                return
         self.win.withdraw()
 
     def restore(self):
@@ -584,7 +592,7 @@ class Vision(Dashboard,Overlay):
         self.cfg["lang"]="en"
         self.render(3)
         self.panel_style()
-        self.to_tray()
+        self.win.tk.call(self.win.protocol("WM_DELETE_WINDOW"))
         result["tray"]=self.win.state()
         self.restore()
         self.win.update()
@@ -606,6 +614,7 @@ if __name__=="__main__":
             if not SMOKE:
                 app.live=live_scan.LiveScan(app)
                 app.watch=map_watch.MapWatch(app)
+                app.root.after(2500,lambda:updates.check(app))
             app.run()
     except Exception:
         logging.exception("Startup")

@@ -1,5 +1,6 @@
 """Foreground gating and reward pricing without reading the desktop."""
 import sys
+import pytest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -127,10 +128,11 @@ def test_own_windows_are_hidden_only_for_the_grab():
     assert calls==[(5,0x11),(5,0)]
 
 
-def test_click_opens_once_and_next_click_clears():
+@pytest.mark.parametrize("ritual,expedition",[(True,False),(False,True),(True,True)])
+def test_click_opens_once_and_next_click_clears(ritual,expedition):
     from unittest.mock import Mock
     from contextlib import nullcontext
-    cfg=dict(auto_ritual=True,live_ritual=True,live_runes=True)
+    cfg=dict(auto_ritual=ritual,auto_expedition=expedition,live_ritual=True,live_runes=True)
     app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1,winfo_ismapped=lambda:False),cfg=cfg,
         ninja=SimpleNamespace(_cache=True),labels=Mock(bar=None),_busy=False,_scanning=False,_stash_scanning=False)
     area=(1,0,0,1280,720)
@@ -148,7 +150,8 @@ def test_click_opens_once_and_next_click_clears():
         scan.thread.join(2)
         scan.tick()
         assert scan.shown==reward
-        assert scan.reader.analyze.call_args.args[2:]==(True,False,False)
+        assert scan.reader.analyze.call_args.args[2:]==(ritual,)
+        assert scan.reader.analyze.call_args.kwargs==dict(runes=expedition,expedition=expedition)
         for _ in range(10):scan.tick()
         grab.assert_called_once()
         scan.on_click(450,40,True)
@@ -180,5 +183,16 @@ def test_expedition_header_and_items():
 def test_auto_off_by_default():
     import preferences
     assert not live.automatic(preferences.clean({}))
-    for key in ("auto_ritual","auto_expedition","auto_runes"):
+    for key in ("auto_ritual","auto_expedition"):
         assert live.automatic(preferences.clean({key:True}))
+
+
+@pytest.mark.parametrize("vendor,runes",[(True,False),(False,True),(False,False),(True,True)])
+def test_legacy_expedition_settings(vendor,runes):
+    import preferences
+    cfg=preferences.clean(dict(auto_ritual=False,auto_expedition=vendor,auto_runes=runes))
+    assert "auto_runes" not in cfg
+    assert cfg["auto_expedition"] is (vendor or runes)
+    assert not cfg["auto_ritual"]
+    cfg["auto_expedition"]=False
+    assert not live.automatic(preferences.clean(cfg))

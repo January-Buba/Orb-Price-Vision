@@ -251,9 +251,9 @@ def controls(parent):
             yield child
         yield from controls(child)
 switches=list(controls(app.main))
-assert len(switches)==len(modules.MODULES)+3==9
+assert len(switches)==len(modules.MODULES)+2==8
 assert all(w.winfo_ismapped() and w.winfo_rooty()+w.winfo_height()<=app.win.winfo_rooty()+app.win.winfo_height() for w in switches)
-for switch,(key,*_) in zip(switches,modules.MODULES+(("auto_ritual",),("auto_expedition",),("auto_runes",))):
+for switch,(key,*_) in zip(switches,modules.MODULES+(("auto_ritual",),("auto_expedition",))):
     previous=app.cfg[key]
     switch.invoke()
     assert app.cfg[key]!=previous and preferences.load()[key]!=previous
@@ -341,7 +341,24 @@ for factor in (1,1.25,1.5,1.75,2):
             if not w.winfo_ismapped():
                 raise RuntimeError((factor,page,w))
     print("tk scale",factor,"visible main sections")
-app.exit_app()
+import updates
+app.new_release="v99.0.0"
+updates.badge(app)
+assert "v99.0.0" in app.version_badge["text"]
+with patch("webbrowser.open") as link:
+    app.version_badge.event_generate("<Button-1>")
+    app.root.update()
+    link.assert_called_once_with("https://github.com/January-Buba/Orb-Price-Vision/releases/tag/v99.0.0")
+app.win.tk.call(app.win.protocol("WM_DELETE_WINDOW"))
+app.root.update()
+assert app.win.state()=="withdrawn" and app.tray
+with patch.object(main.desktop.u,"TrackPopupMenu",return_value=1):
+    app.tray.menu()
+app.root.update()
+assert app.win.state()=="normal" and app.tray is None
+app.to_tray()
+with patch.object(main.desktop.u,"TrackPopupMenu",return_value=2):
+    app.tray.menu()
 print("UI checks OK")
 main.logging.shutdown()
 

@@ -6,6 +6,7 @@ from pathlib import Path
 import os
 import sys
 import preferences
+import updates
 import storage
 import desktop
 import lexicon
@@ -87,7 +88,7 @@ class Dashboard:
         self.win = win = tk.Toplevel(self.root, bg=theme.BG)
         win.title("Orb Price Vision")
         win.iconbitmap(str(self.icon))
-        win.protocol("WM_DELETE_WINDOW", self.exit_app)
+        win.protocol("WM_DELETE_WINDOW", self.to_tray)
         scale = win.winfo_fpixels("1i")/96
         width, height = min(int(1140*scale),win.winfo_screenwidth()-40),min(int(754*scale),win.winfo_screenheight()-90)
         win.geometry(f"{width}x{height}")
@@ -193,7 +194,9 @@ class Dashboard:
             b.config(anchor="w",compound="left",pady=3,font=("Segoe UI Semibold",10))
             b.bind("<Enter>",lambda e:e.widget.config(bg=theme.HOVER,fg=theme.INK))
             b.bind("<Leave>",lambda e,i=i:self.highlight(i))
-        label(side,"  v2.1.3    •    Windows x64",9,theme.SOFT,side="bottom",pady=18,padx=12)
+        self.version_color,self.update_color=theme.SOFT,theme.MINT
+        self.version_badge=label(side,"",9,theme.SOFT,side="bottom",pady=18,padx=8)
+        updates.badge(self)
         button(side,t("В трей","To tray"),self.to_tray,side="bottom",fill="x",padx=12)
         button(side,t("Горячие клавиши","Hotkeys"),self.settings_panel,side="bottom",fill="x",padx=12,pady=8)
         self.host=tk.Frame(self.win,bg=theme.BG)
@@ -271,7 +274,7 @@ class Dashboard:
 
         auto=row(self.main,theme.PANEL,pady=2)
         label(auto,t("Автоопределение","Auto-detect"),10,theme.ACCENT,True,side="left",padx=12)
-        for key,title in (("auto_ritual",t("Ритуал","Ritual")),("auto_expedition",t("Экспедиция","Expedition")),("auto_runes",t("Рунотворчество","Runeshape"))):
+        for key,title in (("auto_ritual",t("Ритуал","Ritual")),("auto_expedition",t("Экспедиция","Expedition"))):
             value=tk.BooleanVar(value=self.cfg[key])
             tk.Checkbutton(auto,text=title,variable=value,command=lambda k=key,v=value:self.set_module(k,v.get()),
                            bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,activebackground=theme.PANEL,
@@ -443,7 +446,7 @@ class Dashboard:
             label(tile,info,11,theme.INK,side="left")
             for part in (tile,*tile.winfo_children()):
                 part.bind("<Button-1>",lambda e:self.settings_panel())
-        auto=[t(*names) for key,names in (("live_ritual",("Дары","Favours")),("live_runes",("рунотворческие комбинации","Runeshape"))) if self.cfg[key]]
+        auto=[t(*names) for key,names in (("live_ritual",("Дары","Favours")),("live_runes",("Экспедиция","Expedition"))) if self.cfg[key]]
         label(m,display_hotkey(self.hotkeys["hotkey_scan"])+" · "+t(" и "," and ").join(auto)+t(" · один кадр"," · one frame") if auto else t("Скан наград отключён","Reward scan disabled"),9,theme.SOFT,pady=10)
 
     def table(self, headers):
@@ -990,7 +993,7 @@ class Dashboard:
             ("through",t("Пропускать клики","Click through")),("hide_on_click",t("Скрывать метки по клику","Hide labels on click")),
             ("show_scan_panel",t("Сводка сканирования","Scan summary")),("stash_labels",t("Подписи цен","Price labels")),
             ("currency_icons",t("Иконки сфер вместо текста в игре","Orb icons instead of text in game")),
-            ("stash_labels_unrecognized",t("Отмечать неизвестные","Mark unknown items")),("network",t("Сеть и цены poe.ninja","Network and poe.ninja prices")),
+            ("stash_labels_unrecognized",t("Отмечать неизвестные","Mark unknown items")),("network",t("Цены и проверка обновлений","Prices and update checks")),
             ("guest_trade",t("Alt+E · Автопоиск на рынке","Alt+E · Auto-search trade"))]):
             v=variables[k]=tk.BooleanVar(value=c[k])
             tk.Checkbutton(options,text=title,variable=v,bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,activebackground=theme.PANEL,
@@ -1062,7 +1065,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","2.1.3   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","2.1.4   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:

@@ -9,7 +9,7 @@ import theme
 import re
 from overlay import DEFAULT_CONFIG, CONFIG_PATH, sanitize_hotkeys
 
-DEFAULT_CONFIG.update(evaluate_v2=True,guest_trade=True,army_auto=True,temple_goal="rush",network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_ritual=True,live_runes=True,auto_ritual=False,auto_expedition=False,auto_runes=False,map_mods=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],stash_floor=0,stash_floors=price_floor.FLOORS,stash_per_unit=False,stash_glow=[5,"div"],trend_from=30,ritual_floor=[0,"chaos"],ritual_pos=[],bar_pos=[],price_style="text",deals=True,welcomed=False,theme=theme.DEFAULT,accent="")
+DEFAULT_CONFIG.update(evaluate_v2=True,guest_trade=True,army_auto=True,temple_goal="rush",network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_ritual=True,live_runes=True,auto_ritual=False,auto_expedition=False,map_mods=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],stash_floor=0,stash_floors=price_floor.FLOORS,stash_per_unit=False,stash_glow=[5,"div"],trend_from=30,ritual_floor=[0,"chaos"],ritual_pos=[],bar_pos=[],price_style="text",deals=True,welcomed=False,theme=theme.DEFAULT,accent="")
 PROFILES = storage.HOME / "profiles.json"
 
 
@@ -26,6 +26,9 @@ def clean(data):
         value = data.get(k)
         if type(value) is type(v):
             cfg[k] = value
+    # In 2.1.3 the two Expedition windows had independent opt-ins.
+    if data.get("auto_runes") is True:
+        cfg["auto_expedition"]=True
     if cfg["hotkey_price_check"]=="ctrl+e" and not data.get("evaluate_v2") and not any(
             k.startswith("hotkey_") and str(v).lower()=="alt+e" for k,v in cfg.items()):
         cfg["hotkey_price_check"]="alt+e"

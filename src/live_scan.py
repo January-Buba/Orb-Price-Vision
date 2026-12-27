@@ -20,7 +20,7 @@ import price_floor
 
 INTERVAL=.35
 def automatic(cfg):
-    return any(cfg.get(key,False) for key in ("auto_ritual","auto_expedition","auto_runes"))
+    return any(cfg.get(key,False) for key in ("auto_ritual","auto_expedition"))
 
 
 def expedition_panel(img):
@@ -32,7 +32,11 @@ def expedition_panel(img):
         header=img.crop(box).convert("RGB")
         if not strategy.execute("header",{},header.tobytes()):
             continue
-        words=" ".join(sc.ocr_image(header.resize((600,96)))).casefold()
+        try:
+            words=" ".join(sc.ocr_image(header.resize((600,96)))).casefold()
+        except Exception:
+            logging.debug("Expedition title OCR unavailable",exc_info=True)
+            return False
         if re.search(r"экспедиц|expedition|ту[дж]+ен|туджин|\bрог\b|гвеннен|данниг|торг с|tujen|gwennen|dannig|\brog\b|haggling",words):
             return True
     return False
@@ -388,7 +392,7 @@ class LiveScan:
         if left and automatic(app.cfg):
             self.request=(self.epoch,area,when+INTERVAL)
 
-    def work(self,area,epoch,client,ritual,expedition,runes):
+    def work(self,area,epoch,client,ritual,expedition):
         result=None
         try:
             if game_rect()!=area or epoch!=self.epoch:return
@@ -398,7 +402,7 @@ class LiveScan:
                 img=ImageGrab.grab(bbox=box,all_screens=True,include_layered_windows=False)
             if game_rect()==area and epoch==self.epoch:
                 with self.lock:
-                    result=self.reader.analyze(img.convert("RGB"),client,ritual,runes,expedition)
+                    result=self.reader.analyze(img.convert("RGB"),client,ritual,runes=expedition,expedition=expedition)
         except Exception:
             logging.exception("Reward window recognition")
         finally:
@@ -422,7 +426,7 @@ class LiveScan:
         epoch=self.epoch
         scan=getattr(threading.current_thread(),"opv_scan",None)
         with self.lock:
-            result=self.reader.analyze(frame,self.app.ninja,cfg["live_ritual"],cfg["live_runes"])
+            result=self.reader.analyze(frame,self.app.ninja,cfg["live_ritual"],runes=cfg["live_runes"],expedition=cfg["live_runes"])
         if result and game_rect()==area:
             def render():
                 if epoch!=self.epoch or game_rect()!=area or (scan and scan is not self.app._scan_token):return
@@ -457,10 +461,9 @@ class LiveScan:
                 cfg=app.cfg
                 ritual=cfg.get("auto_ritual",False)
                 expedition=cfg.get("auto_expedition",False)
-                runes=cfg.get("auto_runes",False)
-                if (ritual or expedition or runes) and not (getattr(app,"_army_job",None) or getattr(app,"_trade_view",None) or app.root.winfo_ismapped()):
+                if (ritual or expedition) and not (getattr(app,"_army_job",None) or getattr(app,"_trade_view",None) or app.root.winfo_ismapped()):
                     self.busy=True
-                    self.thread=threading.Thread(target=self.work,args=(area,epoch,app.ninja,ritual,expedition,runes),daemon=True)
+                    self.thread=threading.Thread(target=self.work,args=(area,epoch,app.ninja,ritual,expedition),daemon=True)
                     self.thread.start()
         if not self.pending.empty():
             epoch,result=self.pending.get()
