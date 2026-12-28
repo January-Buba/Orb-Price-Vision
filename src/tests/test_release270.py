@@ -1,7 +1,21 @@
 from types import SimpleNamespace
 import pytest
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import price_watch,preferences,trade_search
 from item_parser import parse_item
+
+
+def test_reward_switch_and_rows():
+    import live_scan as live
+    cfg=preferences.clean(dict(auto_ritual=True,auto_expedition=False))
+    assert not live.repeat_enabled(cfg,("ritual",))
+    cfg["reward_refresh"]=True
+    assert live.repeat_enabled(cfg,("ritual",))
+    assert not live.repeat_enabled(cfg,None) and not live.repeat_enabled(cfg,("runes",))
+    offers=[dict(total=2,rect=(0,30,10,10)),dict(total=1,rect=(0,0,10,10))]
+    assert [i for i,_ in live.vendor_rows(offers)]==["2","1"]
 
 
 def test_tiers_and_rolls():

@@ -11,7 +11,7 @@ from overlay import DEFAULT_CONFIG, CONFIG_PATH, sanitize_hotkeys
 
 DEFAULT_CONFIG.update(evaluate_v2=True,guest_trade=True,army_auto=True,temple_goal="rush",network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_ritual=True,live_runes=True,auto_ritual=False,auto_expedition=False,map_mods=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],stash_floor=0,stash_floors=price_floor.FLOORS,stash_per_unit=False,stash_glow=[5,"div"],trend_from=30,ritual_floor=[0,"chaos"],ritual_pos=[],bar_pos=[],price_style="text",deals=True,welcomed=False,theme=theme.DEFAULT,accent="")
 PANELS=("window","labels","rewards","map","bar","army","temple")
-DEFAULT_CONFIG.update(watch_change=0,ui_scale=100,panel_alpha={},pinned=[],army_pos=[],temple_pos=[],motion=True)
+DEFAULT_CONFIG.update(reward_refresh=False,expedition_list=True,expedition_pos=[],watch_change=0,ui_scale=100,panel_alpha={},pinned=[],army_pos=[],temple_pos=[],motion=True)
 PROFILES = storage.HOME / "profiles.json"
 
 
@@ -64,7 +64,7 @@ def clean(data):
     cfg["pinned"]=[k for k in PANELS if k in cfg["pinned"] and k!="labels"]
     cfg["panel_alpha"]={k:v for k,v in cfg["panel_alpha"].items()
                         if k in PANELS and type(v) is int and 40<=v<=100}
-    for k in ("map_pos","ritual_pos","bar_pos","army_pos","temple_pos"):
+    for k in ("map_pos","ritual_pos","bar_pos","army_pos","temple_pos","expedition_pos"):
         if len(cfg[k])!=2 or not all(type(v) in (int,float) and 0<=v<=1 for v in cfg[k]):
             cfg[k] = []
     if cfg["price_style"]=="text" and cfg.get("currency_icons"): cfg["price_style"]="icon"

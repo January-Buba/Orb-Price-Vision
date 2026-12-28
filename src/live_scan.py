@@ -127,6 +127,18 @@ def rewards(slots,grid):
     return sorted(rows,key=lambda a:(-a[1]["total"],a[0][0],int(a[0][1:])))
 
 
+def vendor_rows(slots):
+    # Number rows in reading order before sorting by stack value.
+    ordered=sorted(slots,key=lambda s:(s["rect"][1],s["rect"][0]))
+    return sorted([(str(i),item) for i,item in enumerate(ordered,1)],
+                  key=lambda pair:-pair[1]["total"])
+
+
+def repeat_enabled(cfg,shown):
+    if not shown or not cfg.get("reward_refresh"):return False
+    return cfg.get("auto_ritual" if shown[0]=="ritual" else "auto_expedition",False)
+
+
 def game_rect():
     u=desktop.u
     hwnd=u.GetForegroundWindow()
@@ -247,26 +259,32 @@ class LiveView(LabelOverlay):
                                    theme.ACCENT,round(13*scale),"left"))
         self.live_geometry=(ox,oy,w,h)
         self.draw(glyphs)
-        if not grid:
+        if not grid and (not app.cfg.get("expedition_list",True) or not slots):
             return
         c=self.canvas
-        x,y,dx,dy=grid
         width=min(w-24,round(462*scale))
-        left=round(min(w-width-12,x+13.3*dx))
-        top=max(8,round(y-3.3*dy))
-        rows=rewards(slots,grid)
+        if grid:
+            x,y,dx,dy=grid
+            left=round(min(w-width-12,x+13.3*dx))
+            top=max(8,round(y-3.3*dy))
+            rows=rewards(slots,grid)
+        else:
+            left=w-width-16 if sum(s["rect"][0] for s in slots)/len(slots)<w/2 else 16
+            top=round(h*.12)
+            rows=vendor_rows(slots)
         row_h=min(round(39*scale),max(18,(h-top-20)//(len(rows)+2)))
         limit=max(1,(h-top-20)//row_h-2)
-        title=app.tr("Награды Ритуала","Ritual rewards")
+        title=app.tr("Награды Ритуала","Ritual rewards") if grid else app.tr("Экспедиция · предложения","Expedition offers")
         if len(rows)>limit:
             title+=f"   {limit}/{len(rows)}"
         from market_art import thumbnail
         self.row_icons=[]
         rows=rows[:limit]
         height=(len(rows)+2)*row_h
-        if app.cfg["ritual_pos"]:   # moved by the player
-            left=5+min(round(app.cfg["ritual_pos"][0]*w),w-width-10)
-            top=5+min(round(app.cfg["ritual_pos"][1]*h),h-height-10)
+        pos=app.cfg.get("ritual_pos" if grid else "expedition_pos")
+        if pos:
+            left=5+min(round(pos[0]*w),w-width-10)
+            top=5+min(round(pos[1]*h),h-height-10)
         right=left+width
         bottom=top+height
         self.table=[left-5,top-5,width+10,height+10]
@@ -284,7 +302,7 @@ class LiveView(LabelOverlay):
         box(left,bottom-row_h,right,bottom,theme.SELECT)
         text(left+14*scale,bottom-row_h/2,app.tr("Всего распознано","Total recognised")+f" · {len(slots)}",bold=True)
         price_text(c,right-9*scale,bottom-row_h/2,text=game_text(app,format_price(reward_total(slots),rates)),
-                   anchor="e",font=("Segoe UI",-min(row_h-4,round(15*scale)),"bold"),fill=theme.MINT)
+                   anchor="e",font=("Segoe UI",-min(row_h-4,round(15*scale)),"bold"),fill=theme.MINT,tags="table")
         for i,(coord,item) in enumerate(rows):
             y0=top+row_h*(i+1)
             cy=y0+row_h/2
@@ -299,7 +317,7 @@ class LiveView(LabelOverlay):
             icon=thumbnail(c,item["name"],max(12,row_h-6))
             if icon:
                 self.row_icons.append(icon)
-                c.create_image(left+66*scale,cy,image=icon)
+                c.create_image(left+66*scale,cy,image=icon,tags="table")
             name_id=text(left+(88 if icon else 56)*scale,cy,name,color=theme.MINT if not i else theme.INK)
             if rates.get("exalted"):
                 amount=f'{item["total"]*rates["exalted"]:.2f}'
@@ -308,7 +326,8 @@ class LiveView(LabelOverlay):
                 value=game_text(app,amount+" ex")
             else:
                 value=game_text(app,format_price(item["total"],rates))
-            price_id=price_text(c,right-9*scale,cy,text=value,anchor="e",
+            if item.get("estimate"):value="≈"+value
+            price_id=price_text(c,right-9*scale,cy,text=value,anchor="e",tags="table",
                 font=("Segoe UI",-min(row_h-4,round(15*scale)),"bold" if not i else "normal"),
                 fill=theme.MINT if not i else theme.INK)
             while len(name)>3 and c.bbox(name_id)[2]>c.bbox(price_id)[0]-6:
@@ -350,7 +369,7 @@ class LiveScan:
 
     def keep(self,x,y):
         _,ox,oy,w,h=self.area
-        self.app.cfg["ritual_pos"]=[round((x-ox)/w,4),round((y-oy)/h,4)]
+        self.app.cfg["ritual_pos" if self.shown and self.shown[1] else "expedition_pos"]=[round((x-ox)/w,4),round((y-oy)/h,4)]
         preferences.save(self.app.cfg)
 
     def clear(self):
@@ -465,6 +484,9 @@ class LiveScan:
                 ritual=cfg.get("auto_ritual",False)
                 expedition=cfg.get("auto_expedition",False)
                 if (ritual or expedition) and not (getattr(app,"_army_job",None) or getattr(app,"_trade_view",None) or app.root.winfo_ismapped()):
+                    if self.shown and self.knob.grip:
+                        self.request=(self.epoch,area,now+.4)
+                        return
                     self.busy=True
                     self.thread=threading.Thread(target=self.work,args=(area,epoch,app.ninja,ritual,expedition),daemon=True)
                     self.thread.start()
@@ -486,4 +508,6 @@ class LiveScan:
                     app.labels.hide()
                     self.view.render(app,area,result)
                     self.shown=result
+                if repeat_enabled(app.cfg,self.shown) and result and not self.request:
+                    self.request=(self.epoch,area,time.monotonic()+1.5)
         self.knob.tick(desktop.alt_held() and "rewards" not in self.app.cfg.get("pinned",[]))

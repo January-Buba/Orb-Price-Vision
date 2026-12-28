@@ -411,13 +411,14 @@ class Dashboard:
 
         auto=row(self.main,theme.PANEL,pady=2)
         label(auto,t("Автоопределение","Auto-detect"),10,theme.ACCENT,True,side="left",padx=12)
-        for key,title in (("auto_ritual",t("Ритуал","Ritual")),("auto_expedition",t("Экспедиция","Expedition"))):
+        for key,title in (("auto_ritual",t("Ритуал","Ritual")),("auto_expedition",t("Экспедиция","Expedition")),
+                          ("reward_refresh",t("Каждые 1,5 с","Every 1.5 s")),("expedition_list",t("Список экспедиции","Expedition list"))):
             value=tk.BooleanVar(value=self.cfg[key])
             tk.Checkbutton(auto,text=title,variable=value,command=lambda k=key,v=value:self.set_module(k,v.get()),
                            bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,activebackground=theme.PANEL,
                            activeforeground=theme.ACCENT,font=("Segoe UI",10,"bold")).pack(side="left",padx=6)
-        label(self.main,t("После клика ЛКМ в игре проверяется один кадр окна PoE 2. Снимки не сохраняются.",
-                          "One PoE 2 frame is checked after a left click in game. Screenshots are not saved."),9,theme.SOFT)
+        label(self.main,t("Проверка после клика в игре. Повторы только при открытом окне наград. Снимки не сохраняются.",
+                          "Check after a click in game. Repeat only while rewards are open. Frames are not saved."),9,theme.SOFT)
 
     def league_title(self,league):
         return self.tr({"Conquerors of Wraeclast":"Завоеватели Рэкласта","Standard":"Стандарт","Hardcore":"Хардкор"}.get(league,league),league)
@@ -1284,7 +1285,7 @@ class Dashboard:
         self.configure_app({**data,"network":self.cfg["network"]})
 
     def reset_position(self):
-        self.cfg.update(position=[],map_pos=[],ritual_pos=[],bar_pos=[],army_pos=[],temple_pos=[])
+        self.cfg.update(position=[],map_pos=[],ritual_pos=[],bar_pos=[],army_pos=[],temple_pos=[],expedition_pos=[])
         preferences.save(self.cfg)
         if hasattr(self,"live"):
             self.live.pause()
