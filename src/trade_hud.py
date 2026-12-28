@@ -6,6 +6,7 @@ import math
 import tkinter as tk
 from queue import SimpleQueue
 import theme
+import market_history
 import trade_search as trade
 from guest_trade import market,Unavailable,message
 from orb_prices import game_text,price_text
@@ -51,6 +52,7 @@ class TradeHUD:
         self.defaults=trade.suggested(item) if item.rarity!="Unique" else set()
         self.mods.sort(key=lambda m:(m.key not in self.defaults,not m.key,not m.key.startswith("pseudo.")))
         self.batch=()
+        self.history_key=None
         self.pending=False
         self.cached=False
         self.page=0
@@ -272,11 +274,16 @@ class TradeHUD:
         for key,ru,en in (("quick","Быстрая цена","Quick price"),("exact","Точное совпадение","Exact match"),("broad","Шире −10%","Broad −10%")):
             b=self.button(modes,t(ru,en),lambda k=key:self.choose_profile(k),self.profile==key)
             if self.pending:b.config(state="disabled")
+        if trade.combined_resists(self.item,self.mods):
+            b=self.button(modes,t("Σ Сопр.","Σ Res."),lambda:self.choose_profile("resists"),self.profile=="resists")
+            if self.pending:b.config(state="disabled")
         self.inline_stats()
         if not self.selected:self.trend()
         bar=self.row()
         self.button(bar,t("Условия","Options"),self.settings)
         self.button(bar,t("Сайт ↗","Site ↗"),self.open_site)
+        if self.history_key:
+            self.button(bar,t("История","History"),self.history)
         self.button(bar,t("Найти цены","Find prices"),self.start,True,side="right")
         if self.pending:
             for w in bar.winfo_children():w.config(state="disabled")
@@ -328,6 +335,69 @@ class TradeHUD:
         if self.item.rarity=="Gem":
             self.label(self.row(),t("Качество","Quality")+f" ≥ {self.item.quality or 0}%   ·   "+
                        t("Гнёзда","Sockets")+f" ≥ {trade.sockets(self.item)}",theme.SOFT,side="left")
+
+    def history(self,days=7,unit=None):
+        self.clear()
+        t=self.t
+        bar=self.row()
+        self.button(bar,t("‹ Рынок","‹ Trade"),self.home)
+        self.label(bar,t("История цен","Price history"),theme.ACCENT,True,side="left",padx=8)
+        for n,title in [(30,t("30 д","30d")),(7,t("7 д","7d")),(1,t("24 ч","24h"))]:
+            self.button(bar,title,lambda n=n:self.history(n,unit),days==n,side="right")
+        groups=market_history.lookup(self.history_key)
+        if not groups:
+            self.label(self.row(),t("Нет сохранённых цен за 30 дней","No saved prices in 30 days"),padx=6)
+            return
+        if unit not in groups:
+            unit=max(groups,key=lambda u:groups[u][-1][0])
+        bar=self.row()
+        labels={"div":t("Бож.","div"),"chaos":t("Хаос","chaos"),"ex":t("Возв.","ex")}
+        for u in groups:
+            self.button(bar,labels.get(u,u),lambda u=u:self.history(days,u),u==unit)
+        now=time.time()
+        points=[p for p in groups[unit] if p[0]>=now-days*86400]
+        if not points:
+            self.label(bar,t("Нет данных за период","No samples in this period"),side="right",padx=6)
+            return
+        if len(points)>1:
+            change=(points[-1][1]/points[0][1]-1)*100
+            self.label(bar,f"{change:+.1f}%  "+t("от первой точки","since first sample"),theme.ACCENT,True,side="right",padx=8)
+        else:
+            self.label(bar,t("Первая точка","First sample"),theme.SOFT,side="right",padx=8)
+        px=lambda v:round(v*self.scale)
+        c=tk.Canvas(self.parent,width=self.width,height=px(160),bg=theme.PANEL,highlightthickness=0)
+        c.pack(fill="x")
+        values=[p[1] for p in points]
+        low,high=min(values),max(values)
+        left,right=px(76),self.width-px(16)
+        def y(v):
+            return px(72 if low==high else 124-104*(v-low)/(high-low))
+        for value in sorted({low,(low+high)/2,high}):
+            c.create_line(left,y(value),right,y(value),fill=theme.LINE)
+            c.create_text(left-px(6),y(value),text=f"{value:.5g}",anchor="e",fill=theme.SOFT)
+        span=days*86400
+        for frac,anchor in [(0,"w"),(.5,"center"),(1,"e")]:
+            stamp=now-(1-frac)*span
+            c.create_text(left+(right-left)*frac,px(144),anchor=anchor,fill=theme.SOFT,
+                          text=time.strftime("%H:%M" if days==1 else "%d.%m",time.localtime(stamp)))
+        coords=[(right-(now-stamp)/span*(right-left),y(v)) for stamp,v,_ in points]
+        if len(coords)>1:
+            c.create_line(*coords,fill=theme.ACCENT,width=px(2))
+        for x,h in coords:
+            c.create_oval(x-3,h-3,x+3,h+3,fill=theme.ACCENT,outline="")
+        info=self.label(self.row(),"",theme.INK,True,padx=6)
+        def show(i):
+            stamp,value,count=points[i]
+            x,h=coords[i]
+            c.delete("cursor")
+            c.create_oval(x-5,h-5,x+5,h+5,outline=theme.INK,width=2,tags="cursor")
+            info.config(text=time.strftime("%d.%m  %H:%M",time.localtime(stamp))+
+                        f"    ·    {value:g} {labels.get(unit,unit)}    ·    "+t("Продавцов","Sellers")+f"  {count}")
+        show(-1)
+        c.bind("<Motion>",lambda e:show(min(range(len(coords)),key=lambda i:abs(coords[i][0]-e.x))))
+        c.bind("<Leave>",lambda e:show(-1))
+        self.label(self.row(),t("Медиана первой страницы · те же фильтры · шаг 15 мин",
+                                "First-page median · same filters · 15 min intervals"),theme.SOFT,padx=6)
 
     def countdown(self,label):
         if not self.alive() or not label.winfo_exists():return
@@ -411,6 +481,7 @@ class TradeHUD:
     def invalidate(self):
         self.retry_at=0
         self.batch=()
+        self.history_key=None
         self.page=0
         self.cached=False
         self.notice=self.t("Параметры изменены","Filters changed")
@@ -644,13 +715,32 @@ class TradeHUD:
             options["maximums"]=maximums
         if more:
             options["more"]=True
+        else:
+            try:
+                query=trade.search_query(self.item,minimums,self.exact,**options)
+                self.history_key=market_history.series(self.league,query)
+            except ValueError:
+                self.history_key=None
+        key=self.history_key
         self.pending=True
         self.notice=t("Поиск предложений…","Searching listings…")
         self.home()
         queue=SimpleQueue()
         def run():
             try:
-                queue.put(market.find(self.league,self.item,minimums,self.exact,**options))
+                result=market.find(self.league,self.item,minimums,self.exact,**options)
+                batch,cached=result
+                if key and batch and not more and not cached:
+                    try:
+                        groups={}
+                        for q in batch:
+                            groups.setdefault(q.price.split()[1],[]).append(q)
+                        bands=[(unit,price_bands(rows,{})[0][0]) for unit,rows in groups.items()]
+                        market_history.record(key,bands)
+                    except Exception:
+                        import logging
+                        logging.warning("Could not save market history")
+                queue.put(result)
             except Unavailable as e:
                 queue.put(e)
             except Exception:

@@ -160,6 +160,11 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
                     app.root.update()
                     return
         raise AssertionError(text)
+    click(view.t("История","History"))
+    click(view.t("24 ч","24h"))
+    assert any(isinstance(w,tk.Canvas) for w in view.parent.winfo_children())
+    click(view.t("‹ Рынок","‹ Trade"))
+    assert lookup.call_count==1
     def toggle_stat():
         stat=next(w for row in view.parent.winfo_children() for w in row.winfo_children()
                   if isinstance(w,tk.Label) and w.cget("cursor")=="hand2")

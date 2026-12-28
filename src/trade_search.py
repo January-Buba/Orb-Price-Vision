@@ -382,10 +382,21 @@ WEIGHTS={"3299347043":80,"2250533757":30,"3372524247":35,"4220027924":35,
          "1671376347":35,"2923486259":25,"1509134228":100,"1050105434":120}
 
 
+def combined_resists(item,mods):
+    if item.rarity!="Rare":
+        return False
+    keys={m.key.partition("stat_")[2] for m in mods if m.value and m.value>0}
+    return len(keys & (ELEMENTS.keys() | {"2923486259"}))>=2 and any(
+        m.key=="pseudo.pseudo_total_resistance" and m.value>0 for m in mods)
+
+
 def profile(item,mode):
     """Select only supported filters. Exact compares recognised rolls, not the item's identity."""
     mods=[m for m in filters_for(item) if m.key and not m.key.startswith("pseudo.")]
     suggested_keys=suggested(item)
+    if mode=="resists" and combined_resists(item,filters_for(item)):
+        keys={k for k in suggested_keys if k.partition("stat_")[2] not in ELEMENTS.keys() | {"2923486259"}}
+        return keys | {"pseudo.pseudo_total_resistance"},90,{}
     if mode=="exact":
         return {m.key for m in mods},100,{m.key:(m.value,m.value) for m in mods}
     if mode=="broad":
