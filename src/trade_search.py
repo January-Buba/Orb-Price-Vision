@@ -391,23 +391,36 @@ def profile(item,mode):
     if mode=="broad":
         chosen=[m for m in mods if m.key in suggested_keys]
         if len(chosen)>2:
-            least=min(chosen,key=lambda m:(WEIGHTS.get(m.key.partition("_")[2],0)>0,m.value))
+            least=min(chosen,key=lambda m:priority(item,m))
             suggested_keys.discard(least.key)
         return suggested_keys,90,{}
     return suggested_keys,90,{}
 
 
+def priority(item,m):
+    """Compare rolls on their own scale. The score selects filters, never a price."""
+    key=m.key.partition("stat_")[2]
+    if m.key=="prop.dps":
+        return 6
+    if key=="2250533757" and category(item)=="armour.boots":
+        return 5+min(m.value/35,1)
+    if re.search(r"level of all|к уровню всех",m.line,re.I):
+        return 4+min(m.value/5,1)
+    if m.key in ("prop.ar","prop.ev","prop.es"):
+        return 3+min(m.value/500,1)
+    scale=WEIGHTS.get(key)
+    if scale:
+        return 2+min(m.value/scale,2)
+    if key in ("2891184298","3981240776","210067635") or re.search(
+            r"level of|уровн.+умени|attack speed|скорост.+атак",m.line,re.I):
+        return 3
+    return 1
+
+
 def suggested(item):
-    mods=[m for m in modifiers(item) if m.key.startswith("explicit.")]
-    def score(m):
-        scale=WEIGHTS.get(m.key.partition("_")[2])
-        if scale:
-            return 2+min(m.value/scale,2)
-        if re.search(r"level of|уровн.+умени|attack speed|скорост.+атак",m.line,re.I):
-            return 3
-        return 1
-    defaults={m.key for m in equipment(item) if m.key in ("prop.dps","prop.ar","prop.ev","prop.es")}
-    return defaults | {m.key for m in sorted(mods,key=score,reverse=True)[:max(0,3-len(defaults))]}
+    mods=[m for m in modifiers(item,advanced=True) if m.key.startswith("explicit.") or
+          m.key in ("prop.dps","prop.ar","prop.ev","prop.es")]
+    return {m.key for m in sorted(mods,key=lambda m:priority(item,m),reverse=True)[:3]}
 
 
 @dataclass(frozen=True)
@@ -417,6 +430,13 @@ class MarketRange:
     high:float
     used:int
     confidence:int
+    quick:float
+    patient:float
+    excluded:int
+
+    @property
+    def actionable(self):
+        return self.used>=4 and self.confidence>0 and self.quick<self.patient
 
 
 def market_range(offers,rates,units):

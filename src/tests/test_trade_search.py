@@ -183,7 +183,7 @@ def test_market_band():
     rows=[row(1,1),row(1,50),row(2,.05),row(3,2),row(4,3),row(5,4),dict(row(6,500),gone=True)]
     offers=trade.from_page(item,rows,True)
     assert len(offers)==6
-    assert trade.market_range(offers,{},{})==trade.MarketRange(1,2.5,4,4,1)
+    assert trade.market_range(offers,{},{})==trade.MarketRange(1,2.5,4,4,1,1.75,3.25,1)
     offers=trade.from_page(item,[row(i,2) for i in range(1,9)],True)
     assert trade.market_range(offers,{},{}).confidence==2
     assert trade.market_range([(item,"100 chaos"),(item,"2 divine")],{"chaos":25},{}).middle==3
@@ -215,3 +215,19 @@ def test_ru_breach_tablet():
     assert trade.profile(item,"exact")[2]=={
         "explicit.stat_2306002879":(12,12),"explicit.stat_3873704640":(32,32),
         "explicit.stat_2895378479":(20,20),"explicit.stat_2889272422":(26,26)}
+
+
+def test_boot_speed_beats_unrelated_rolls_in_quick_and_broad():
+    item=trade.parse_item("""Item Class: Boots
+Rarity: Rare
+Iron March
+Iron Greaves
+--------
+Item Level: 80
+--------
++120 to maximum Life
++41% to Fire Resistance
++40% to Cold Resistance
+30% increased Movement Speed""")
+    for mode in ("quick","broad"):
+        assert "explicit.stat_2250533757" in trade.profile(item,mode)[0]

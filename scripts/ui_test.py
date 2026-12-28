@@ -235,6 +235,12 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
         token=browser.call_args.args[0].split("/")[-1]
         opts=json.loads(gzip.decompress(base64.urlsafe_b64decode(token+"===")))
         assert len(opts["stats"][0]["filters"])==count
+    from guest_trade import Unavailable
+    tablet.finish(Unavailable("limit",900))
+    assert "15:00" in tablet.summary.cget("text")
+    tablet.retry_at=1
+    tablet.countdown(tablet.summary)
+    assert "повторить" in tablet.summary.cget("text")
     assert lookup.call_count==2
     app.hide()
 app.game_active=lambda:False

@@ -1,6 +1,8 @@
 """In-game price check. All Tk operations run on the overlay thread."""
 import re
 import threading
+import time
+import math
 import tkinter as tk
 from queue import SimpleQueue
 import theme
@@ -58,6 +60,8 @@ class TradeHUD:
         if self.prices and self.prices.league!=self.league:
             self.prices=None
         self.simulated={}
+        self.baseline=None
+        self.retry_at=0
         self.options={}
         self.overrides={}
         self.scale=min(1.6,max(.85,app.root.winfo_fpixels("1i")/96))
@@ -202,19 +206,24 @@ class TradeHUD:
                                   (425,(t("Выборка","Sample") if partial else t("Уверенность","Confidence")),confidence)):
                 c.create_text(px(x),px(16),text=label,font=("Segoe UI",self.size-2),fill=theme.SOFT)
                 c.create_text(px(x),px(42),text=value,font=("Segoe UI Semibold",self.size),fill=theme.INK)
-        for i,(label,value) in enumerate(((t("Минимум","Low"),band.low),
-                        (t("Медиана","Median")+f" · {band.used}",band.middle),
-                        (t("Максимум","High"),band.high))):
+        if band.actionable:
+            columns=((t("Быстрая продажа","Quick sale"),band.quick),
+                     (t("Рынок · медиана","Market · median"),band.middle),
+                     (t("Выше рынка","Higher ask"),band.patient))
+        else:
+            columns=((t("Минимум","Low"),band.low),(t("Медиана","Median"),band.middle),
+                     (t("Максимум","High"),band.high))
+        for i,(label,value) in enumerate(columns):
             if band.low==band.high:
                 if i!=1:
                     continue
                 label=t("Цена лотов","Listing price")
             x=px(85+170*i)
-            color=theme.ACCENT if i==1 else theme.SOFT
+            color=(theme.MINT,theme.ACCENT,"#c0abff")[i] if band.actionable else (theme.ACCENT if i==1 else theme.SOFT)
             c.create_text(x,px(16),text=label,font=("Segoe UI",self.size-2),fill=color)
             for size in range(self.size+(2 if i==1 else 0),6,-1):
                 group=price_text(c,x,px(42),text=game_text(self.app,show(value)),
-                    font=("Segoe UI",size,"bold"),anchor="center",fill=theme.INK)
+                    font=("Segoe UI",size,"bold"),anchor="center",fill=color if band.actionable else theme.INK)
                 left,_,right,_=c.bbox(group)
                 if right-left<=px(160) or size==7:
                     break
@@ -249,7 +258,7 @@ class TradeHUD:
             prev=i,x,y
 
     def home(self):
-        from guest_trade import age
+        from guest_trade import age,activity
         self.clear()
         t=self.t
         bar=self.row()
@@ -272,22 +281,27 @@ class TradeHUD:
         if self.pending:
             for w in bar.winfo_children():w.config(state="disabled")
         data=self.batch
-        self.summary=self.label(self.row(),self.notice or
-            t("Загружено лотов","Loaded listings")+f"   {len(data)} / {getattr(data,'total',len(data))}"+
-            (t("   ·   кеш","   ·   cached") if self.cached else ""),theme.MINT,True,side="left",padx=5)
+        sellers,fresh=activity(data)
+        summary=t("Лоты","Listings")+f"  {len(data)} / {getattr(data,'total',len(data)) or len(data)}"
+        if sellers:summary+=t("   ·   Продавцы ","   ·   Sellers ")+str(sellers)
+        if fresh is not None:summary+=t("   ·   За 24 ч ","   ·   Last 24h ")+str(fresh)
+        if self.cached:summary+=t("  ·  кеш","  ·  cache")
+        self.summary=self.label(self.row(),self.notice or summary,theme.MINT,True,side="left",padx=5)
+        if self.retry_at and self.notice and not self.pending:self.countdown(self.summary)
         self.results=tk.Frame(self.parent,bg=theme.SIDE)
         self.results.pack(fill="x")
         rates=self.prices.rates if self.prices else {}
         bands=price_bands(data,rates)
         for band,show in bands:
             self.valuation(band,show)
-        if bands:
-            band=bands[0][0]
-            partial=getattr(data,"total",len(data))>len(data)
-            status=t(("Низкая","Средняя","Высокая"),("Low","Medium","High"))[band.confidence]
-            if partial:status=t("Частичная выборка","Partial sample")
-            if band.low!=band.high:
-                self.label(self.results,t("Надёжность · ","Confidence · ")+status,theme.SOFT,fill="x",padx=5)
+            if band.low!=band.high or band.excluded:
+                partial=getattr(data,"total",len(data))>len(data)
+                status=t(("Низкая","Средняя","Высокая"),("Low","Medium","High"))[band.confidence]
+                status=t("Часть рынка","Partial sample") if partial else t("Надёжность ","Confidence ")+status.lower()
+                caption=t("Учтено ","Used ")+str(band.used)+"   ·   "+status
+                if band.excluded:caption+=t("   ·   Выбросы ","   ·   Outliers ")+str(band.excluded)
+
+                self.label(self.results,caption,theme.SOFT,fill="x",padx=5)
         if data:
             head=tk.Canvas(self.results,width=self.width,height=round(25*self.scale),bg=theme.SIDE,highlightthickness=0)
             head.pack(fill="x")
@@ -310,14 +324,25 @@ class TradeHUD:
         if getattr(data,"remaining",0):
             self.button(paging or self.row(),t("Загрузить ещё","Load more"),lambda:self.start(True),side="right")
         if self.simulated:
-            self.label(self.row(),t("Модель · изменено свойств","Simulation · changed values")+f"   {len(self.simulated)}",theme.ACCENT,side="left")
+            self.label(self.row(),t("Модель · изменено свойств","Simulation · changed values")+f"   {len(self.simulated)}"+self.model_delta(),theme.ACCENT,side="left")
         if self.item.rarity=="Gem":
             self.label(self.row(),t("Качество","Quality")+f" ≥ {self.item.quality or 0}%   ·   "+
                        t("Гнёзда","Sockets")+f" ≥ {trade.sockets(self.item)}",theme.SOFT,side="left")
 
+    def countdown(self,label):
+        if not self.alive() or not label.winfo_exists():return
+        left=math.ceil(self.retry_at-time.monotonic())
+        if left<=0:
+            label.config(text=self.t("Можно повторить поиск","Search available again"))
+            self.notice=""
+            return
+        label.config(text=self.t("Лимит рынка · повторите через ","Trade limit · retry in ")+f"{left//60}:{left%60:02}")
+        label.after(1000,lambda:self.countdown(label))
+
     def choose_profile(self,key):
         if self.pending:return
         self.profile=key
+        self.baseline=None
         self.stat_offset=0
         self.simulated.clear()
         self.exact=bool(trade.base(self.item))
@@ -348,7 +373,7 @@ class TradeHUD:
         self.home()
 
     def detail(self,q,offset=0):
-        from guest_trade import age
+        from guest_trade import age,activity
         self.clear()
         t=self.t
         bar=self.row()
@@ -384,6 +409,7 @@ class TradeHUD:
             self.label(bar,line,theme.INK,side="left",padx=5).config(wraplength=int(self.width*.73),justify="left")
         self.pager(len(rows),offset,9,lambda i:self.detail(q,i))
     def invalidate(self):
+        self.retry_at=0
         self.batch=()
         self.page=0
         self.cached=False
@@ -456,14 +482,36 @@ class TradeHUD:
                 title=("≤ " if i else "≥ ")+(f"{value:g}" if value is not None else "—")
                 self.button(bar,title,lambda m=m,i=i:self.number(m.line,self.bounds(m)[i],
                     lambda v:set_value(m,i,v),self.home),side="right").config(width=7,padx=3,pady=2,state="disabled" if self.pending else "normal")
-            title=("✓ " if active else "○ ")+(m.tier+"  " if m.tier else "")+m.line
+            if m.tier:
+                tier=self.label(bar,m.tier,theme.MINT,True,side="left",padx=4)
+                tier.config(bg=theme.FIELD,padx=4,pady=2,cursor="arrow" if self.pending else "hand2")
+                tier.bind("<Button-1>",lambda e,k=m.key:toggle(k))
+            title=("✓ " if active else "○ ")+m.line
             if m.key in self.simulated:
                 title+=f" → {self.simulated[m.key]:g}"
             w=self.label(bar,title,theme.ACCENT if active else theme.INK,side="left",padx=5)
             w.pack_configure(fill="both",expand=True)
-            w.config(wraplength=int(self.width*.61),justify="left",cursor="arrow" if self.pending else "hand2")
+            w.config(wraplength=int(self.width*(.54 if m.tier else .61)),justify="left",cursor="arrow" if self.pending else "hand2")
             w.bind("<Button-1>",lambda e,k=m.key:toggle(k))
 
+
+    def comparison(self):
+        # A model is comparable only with the same base, currency, settings and selected rolls.
+        if not self.batch:return None
+        currencies={q.price.split()[1] for q in self.batch}
+        if len(currencies)!=1:return None
+        band=price_bands(self.batch,{})[0][0]
+        if not band.confidence:return None
+        return (self.exact,self.options.copy(),frozenset(self.selected),self.percent.get(),
+                next(iter(currencies)),self.overrides.copy(),band.middle)
+
+    def model_delta(self):
+        if not self.simulated or not self.baseline:return ""
+        current=self.comparison()
+        if not current or current[:-2]!=self.baseline[:-2] or current[-2]!=self.baseline[-2]:return ""
+        if self.simulated.keys() & self.overrides.keys():return ""
+        delta=100*(current[-1]/self.baseline[-1]-1)
+        return self.t("   ·   Медиана ","   ·   Median ")+f"{delta:+.1f}%"
 
     def model(self,offset=0):
         self.clear()
@@ -495,6 +543,7 @@ class TradeHUD:
 
     def reset(self):
         self.profile="quick"
+        self.baseline=None
         self.simulated.clear()
         self.selected=set(self.defaults)
         self.overrides.clear()
@@ -618,11 +667,15 @@ class TradeHUD:
         self.app.root.after(70,poll)
 
     def finish(self,result,more=False):
+        self.retry_at=0
         if isinstance(result,Unavailable):
+            if result.reason=="limit":self.retry_at=time.monotonic()+result.delay
             self.notice=message(result,self.t)
         else:
             old=len(self.batch)
             self.batch,self.cached=result
             self.page=old//self.per_page*self.per_page if more and len(self.batch)>old else 0
+            if not self.simulated:
+                self.baseline=self.comparison()
             self.notice="" if self.batch else self.t("Нет лотов · ослабьте фильтры","No listings · relax filters")
         self.home()

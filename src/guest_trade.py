@@ -12,7 +12,7 @@ from price_sources import tls_context
 from trade_search import search_query
 
 HOST="www.pathofexile.com"
-AGENT="OrbPriceVision/2.1.4 (github.com/January-Buba/Orb-Price-Vision)"
+AGENT="OrbPriceVision/2.2.0 (github.com/January-Buba/Orb-Price-Vision)"
 CURRENCIES={"divine":"div","chaos":"chaos","exalted":"ex","exalt":"ex"}
 TOKEN=re.compile(r"[A-Za-z0-9_-]{1,2048}={0,2}")
 
@@ -56,11 +56,31 @@ class Batch(tuple):
         return batch
 
 
-def age(indexed,ru,now=None):
+def listing_seconds(indexed,now=None):
     from datetime import datetime,timezone
     try:
-        seconds=max(0,int(((now or datetime.now(timezone.utc))-datetime.fromisoformat(indexed)).total_seconds()))
+        return max(0,int(((now or datetime.now(timezone.utc))-datetime.fromisoformat(indexed)).total_seconds()))
     except (ValueError,TypeError,OverflowError):
+        return None
+
+
+def activity(quotes,now=None):
+    """Known sellers and recently indexed listings, not completed sales."""
+    sellers=set()
+    fresh=dated=0
+    for quote in quotes:
+        if quote.listing_seller is not None:
+            sellers.add(quote.listing_seller)
+        age=listing_seconds(quote.indexed,now)
+        if age is not None:
+            dated+=1
+            fresh+=age<86400
+    return len(sellers),fresh if dated else None
+
+
+def age(indexed,ru,now=None):
+    seconds=listing_seconds(indexed,now)
+    if seconds is None:
         return "—"
     for n,en,label in ((86400,"d","д"),(3600,"h","ч"),(60,"m","мин")):
         if seconds>=n:

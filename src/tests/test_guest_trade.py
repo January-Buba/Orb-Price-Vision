@@ -91,3 +91,61 @@ def test_no_results(monkeypatch):
     monkeypatch.setattr(client,"request",lambda *args:{"result":[]})
     assert client.find("Standard",ITEM,{},True)==((),False)
 
+
+
+def test_sale_quartiles_exclude_both_tails_but_keep_original_offers():
+    rows=guest.parse_rows([listing(x,"chaos",str(n)) for n,x in enumerate([1,12,14,16,19,21,24,27,32,350])])
+    (band,show),=price_bands(rows,{})
+    assert len(rows)==10 and band.used==8 and band.excluded==2
+    assert band.actionable
+    assert (band.quick,band.middle,band.patient)==(15.5,20,24.75)
+    assert show(band.middle)=="20 chaos"
+
+
+@pytest.mark.parametrize("values",[[12,14,18],[1,1,100,100],[20]*8])
+def test_no_sale_tiers_for_sparse_split_or_flat_samples(values):
+    rows=guest.parse_rows([listing(x,"chaos",str(n)) for n,x in enumerate(values)])
+    (band,_),=price_bands(rows,{})
+    assert not band.actionable
+    assert band.used==len(values)
+
+
+def test_one_seller_across_currencies_and_unknown_dates():
+    rows=guest.parse_rows([listing(2,"divine","A"),listing(20,"chaos","A"),listing(2,"divine","B")])
+    (band,_),=price_bands(rows,{"chaos":20,"exalted":300})
+    assert band.used==2 and band.middle==1.5
+    assert guest.activity(rows)==(2,None)
+
+
+def test_activity_counts_loaded_rows_only():
+    from datetime import datetime,timezone
+    rows=[]
+    for when in ["2026-01-02T10:01:00Z","2026-01-02T10:00:00Z","unknown"]:
+        row=listing()
+        row["listing"]["indexed"]=when
+        rows.append(row)
+    assert guest.activity(guest.parse_rows(rows),datetime(2026,1,3,10,tzinfo=timezone.utc))==(1,1)
+
+
+def test_model_requires_comparable_baseline():
+    from trade_hud import TradeHUD
+    from types import SimpleNamespace
+    def samples(x):
+        return guest.parse_rows([listing(x,"chaos",str(i)) for i in range(5)])
+    view=TradeHUD.__new__(TradeHUD)
+    view.t=lambda ru,en:en
+    view.batch=samples(10)
+    view.percent=SimpleNamespace(get=lambda:90)
+    view.options={}
+    view.selected={"life"}
+    view.exact=True
+    view.overrides={}
+    view.baseline=view.comparison()
+    view.batch=samples(15)
+    view.simulated={"life":110}
+    assert "+50.0%" in view.model_delta()
+    view.options["status"]="online"
+    assert not view.model_delta()
+    view.options.clear()
+    view.selected.add("extra")
+    assert not view.model_delta()
