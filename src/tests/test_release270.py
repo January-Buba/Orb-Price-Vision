@@ -18,6 +18,24 @@ def test_reward_switch_and_rows():
     assert [i for i,_ in live.vendor_rows(offers)]==["2","1"]
 
 
+def test_temple_projection():
+    import temple,strategy
+    s=temple.empty()
+    s["board"][49]="architect"
+    s["hand"]=[{"k":"path"},{"k":"path"}]
+    plan=strategy.route(s)
+    change=plan["steps"][0]["progress"][0]
+    assert change["what"]=="architect" and change["before"]>change["after"]
+    assert plan["steps"][1]["progress"][0]["connected"]
+    assert "Архитектор" in temple.reason(lambda r,e:r,plan["steps"][0],"rush")
+    draft=temple.next_preview(s,plan)
+    assert draft["board"][67]=="path" and s["board"][67] is None
+    assert len(draft["hand"])==1 and len(s["hand"])==2
+    assert strategy.route(draft)["steps"][0]["i"]==58
+    s["unsure"]=1
+    assert temple.next_preview(s,plan) is None
+
+
 def test_tiers_and_rolls():
     item=parse_item("""Item Class: Rings
 Rarity: Rare

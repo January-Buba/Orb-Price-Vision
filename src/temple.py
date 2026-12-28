@@ -77,6 +77,39 @@ def objective(t,s,r):
     return name(t,a["what"])+"  ·  "+cell(a["cell"])+"  ·  "+(t("путь открыт","connected") if a["connected"] else t("осталось ","gap ")+str(a["gap"]) if a["gap"]<99 else t("нет пути","blocked"))
 
 
+def next_preview(s,result):
+    """Simulate just one validated move, preserving card orientation and the scan."""
+    if not result["steps"] or s["unclear"] or s["unsure"]:return None
+    step=result["steps"][0]
+    n,i=step["n"],step["i"]
+    if not 0<=n<len(s["hand"]) or i not in result["valid"][n] or s["hand"][n]["k"]!=step["k"]:
+        return None
+    draft=copy.deepcopy(s)
+    card=draft["hand"].pop(n)
+    draft["board"][i]=card["k"]
+    draft["exits"][str(i)]=card.get("exits",15)
+    draft["more"]=list(result["more"])
+    draft["more"][i]=0
+    draft["lit"]=[]
+    return draft
+
+
+def reason(t,step,goal):
+    if goal=="rush":
+        for aim in step.get("progress",[]):
+            if aim["before"]>aim["after"]:
+                end=t("путь открыт","connected") if aim["connected"] else str(aim["after"])
+                start=str(aim["before"]) if aim["before"]<99 else "—"
+                return name(t,aim["what"])+"  "+start+" → "+end
+    if step["ups"]:
+        return "  ·  ".join(f"{cell(i)} {TIERS[a] or '—'} → {TIERS[b] or '—'}" for i,a,b in step["ups"][:2])
+    gains=[(b-a,i) for i,(a,b) in enumerate(zip(step["before"],step["after"])) if b>a]
+    if gains:
+        value,index=max(gains)
+        return t(BONUSES,EN_BONUSES)[index]+f" +{value}%"
+    return t("Связка для следующих ходов","Setup for later moves")
+
+
 def symbol(c,x,y,k,size,exits=15):
     if k=="path":
         for i,(dx,dy) in enumerate(DIRECTIONS):
@@ -107,6 +140,8 @@ def draw(app,area,s,result):
         c.tag_lower(box,item)
     left=w-round(410*scale)
     tag(left,26*scale,objective(app.tr,s,result),theme.ACCENT,"w")
+    if result["steps"] and not s["unclear"] and not s["unsure"]:
+        tag(left,314*scale,reason(app.tr,result["steps"][0],s.get("goal","rush")),theme.VIOLET,"w")
     for j,step in enumerate(result["steps"],1):
         cy=(33+j*43)*scale
         card=s["hand"][step["n"]]
@@ -140,6 +175,10 @@ def page(tools):
     key=display_hotkey(app.hotkeys["hotkey_temple"])
     label(bar,key+t("  ·  Скан в игре","  ·  Scan in game"),10,theme.MINT,True,side="right")
     foot=row(tools.body,side="bottom",pady=(6,0))
+    def preview():
+        plan=next_preview(s,current)
+        if plan:load(plan)
+    tools.preview_temple=button(foot,t("Примерить ход","Preview move"),preview,True)
     last=button(foot,t("Последний скан","Last scan"),lambda:load(app.temple_seen))
     button(foot,t("Отменить ход","Undo"),lambda:undo())
     tools.clear_temple=button(foot,t("Очистить","Clear"),lambda:clear())
@@ -250,10 +289,15 @@ def page(tools):
                     if a!=b:line(f"{label}   {a}% → {b}%")
                 line(t("ЛКМ ставит карту в подсвеченную клетку.","Click a highlighted cell to place this card."))
         if current["steps"]:
+            line(t("Зачем первый ход","Why this first move")+" · "+reason(t,current["steps"][0],s["goal"]),True)
             line(t("Порядок для всей руки","Plan for all cards"),True)
             for j,a in enumerate(current["steps"],1):
                 line(f'{j}   {cell(a["i"])}   {name(t,a["k"])}   ·   №{a["n"]+1}')
         if s["goal"]=="rush":
+            for aim in current["steps"][-1].get("progress",[]) if current["steps"] else []:
+                left=aim["after"]
+                line(name(t,aim["what"])+" · "+(t("доступно","connected") if aim["connected"] else
+                     t("после плана осталось ","remaining after plan ")+str(left) if left<99 else t("нет пути","blocked")))
             line(t("Архитектор → ключница → Атзири","Architect → Royal Access → Atziri"),True)
         text.config(state="disabled")
     def select(n,mode=False):
@@ -273,6 +317,7 @@ def page(tools):
         configure(app,s)
         current=result or strategy.route(s)
         s["more"]=current["more"]
+        tools.preview_temple.config(state="normal" if next_preview(s,current) else "disabled")
         app.temple_draft=copy.deepcopy(s)
         for k,b in modes.items():highlight(b,k==s["goal"])
         goal.config(text=objective(t,s,current))

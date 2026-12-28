@@ -605,7 +605,11 @@ pub fn plan(s: &Value) -> Value {
             .filter(|&j| i != j && w.t[j] != z.t[j])
             .map(|j| json!([j, w.t[j], z.t[j]]))
             .collect();
-        steps.push(json!({"k":r.name(c.k),"n":c.n,"i":i,"tier":z.t[i],"ups":ups,"before":r.bonus(&w),"after":r.bonus(&z)}));
+        let progress: Vec<_> = r.aims(&z).iter().map(|&(target, what)| {
+            json!({"what":what, "cell":target, "before":w.gap[target], "after":z.gap[target],
+                   "connected":z.inside[target]})
+        }).collect();
+        steps.push(json!({"progress":progress,"k":r.name(c.k),"n":c.n,"i":i,"tier":z.t[i],"ups":ups,"before":r.bonus(&w),"after":r.bonus(&z)}));
         w = z
     }
     json!({"choices":choices,"more":board.more.to_vec(),"steps":steps,"aims":aims,"valid":valid,"tier":v.t.to_vec(),"inside":v.inside.to_vec(),"kind":v.kind.iter().map(|&k|r.name(k)).collect::<Vec<_>>(),"bonus":r.bonus(&v)})
