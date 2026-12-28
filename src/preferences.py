@@ -11,7 +11,7 @@ from overlay import DEFAULT_CONFIG, CONFIG_PATH, sanitize_hotkeys
 
 DEFAULT_CONFIG.update(evaluate_v2=True,guest_trade=True,army_auto=True,temple_goal="rush",network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_ritual=True,live_runes=True,auto_ritual=False,auto_expedition=False,map_mods=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],stash_floor=0,stash_floors=price_floor.FLOORS,stash_per_unit=False,stash_glow=[5,"div"],trend_from=30,ritual_floor=[0,"chaos"],ritual_pos=[],bar_pos=[],price_style="text",deals=True,welcomed=False,theme=theme.DEFAULT,accent="")
 PANELS=("window","labels","rewards","map","bar","army","temple")
-DEFAULT_CONFIG.update(ui_scale=100,panel_alpha={},pinned=[],army_pos=[],temple_pos=[],motion=True)
+DEFAULT_CONFIG.update(watch_change=0,ui_scale=100,panel_alpha={},pinned=[],army_pos=[],temple_pos=[],motion=True)
 PROFILES = storage.HOME / "profiles.json"
 
 
@@ -59,6 +59,7 @@ def clean(data):
     area = cfg["map_area"]
     if len(area)!=4 or not all(type(v) in (int,float) and 0<=v<=1 for v in area) or min(area[2:])<.01 or area[0]+area[2]>1.001 or area[1]+area[3]>1.001:
         cfg["map_area"] = []
+    if cfg["watch_change"] not in (0,5,10,20,30):cfg["watch_change"]=0
     cfg["ui_scale"]=max(70,min(150,cfg["ui_scale"]))
     cfg["pinned"]=[k for k in PANELS if k in cfg["pinned"] and k!="labels"]
     cfg["panel_alpha"]={k:v for k,v in cfg["panel_alpha"].items()

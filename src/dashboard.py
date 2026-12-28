@@ -443,7 +443,30 @@ class Dashboard:
             self.refresh_home()
         self.root.after(1000,self.tick)
 
+    def check_stars(self):
+        import price_watch
+        try:
+            alerts=price_watch.changed(self.cfg["profile"],self.cfg["league"],
+                storage.read(self.favorites(),[]),self.ninja._cache,self.cfg["watch_change"])
+        except OSError:
+            logging.warning("Could not save watchlist")
+            return
+        if not alerts:return
+        t=self.tr
+        title=t("Избранное","Favourites")+f"  ·  {len(alerts)}"
+        text="\n".join(f"{self.item_title(n)[:32]}   {delta:+.1f}%   ·   {price:.4g} div" for n,delta,price in alerts[:4])
+        self.watch_summary=title+"  ·  "+text.splitlines()[0]
+        if self.page==1:self.watch_label.config(text=self.watch_summary)
+        if self.tray:
+            self.tray.notify(title,text[:245])
+        elif self.win.winfo_viewable():
+            banner=tk.Button(self.win,text=self.watch_summary,command=lambda:(banner.destroy(),self.render(1)),
+                    bg=theme.SELECT,fg=theme.MINT,relief="flat",padx=14,pady=8)
+            banner.place(relx=.98,rely=.97,anchor="se")
+            banner.after(8500,banner.destroy)
+
     def changed(self):
+        self.check_stars()
         if self.page==0:
             self.refresh_home()
         elif self.page==1 and self.market_snapshot is not self.ninja._cache:
@@ -677,6 +700,18 @@ class Dashboard:
         button(prices,t("Сбросить всё","Reset all"),self.reset_market,side="right",padx=0)
         self.note=label(self.main,"",9,theme.SOFT,pady=(10,0))
         self.table((t("Предмет","Item"),t("Категория","Category"),t("Цена","Price")))
+        watch=row(self.main,side="bottom",pady=3)
+        def cycle_watch():
+            levels=(0,5,10,20,30)
+            self.cfg["watch_change"]=levels[(levels.index(self.cfg["watch_change"])+1)%len(levels)]
+            preferences.save(self.cfg)
+            alert_button.config(text=title())
+            self.check_stars()
+        def title():
+            pct=self.cfg["watch_change"]
+            return self.tr("★ Уведомления ","★ Alerts ")+(f"±{pct}%" if pct else self.tr("выкл","off"))
+        alert_button=button(watch,title(),cycle_watch)
+        self.watch_label=label(watch,getattr(self,"watch_summary",""),9,theme.MINT,side="left")
         self.market_chart=tk.Canvas(self.main,bg=theme.PANEL,highlightthickness=0,height=60)
         self.market_chart.pack(fill="x",side="bottom",pady=(6,0))
         self.tree.bind("<<TreeviewSelect>>",self.market_trend)
@@ -745,6 +780,7 @@ class Dashboard:
             stars=set(storage.read(self.favorites(),[]))
             stars.symmetric_difference_update({name})
             storage.write(self.favorites(),sorted(stars))
+            self.check_stars()
             self.populate()
 
     def labels_page(self):

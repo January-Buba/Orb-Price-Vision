@@ -49,6 +49,8 @@ class Mod:
     key:str=""
     value:float=0
     tier:str=""
+    affix:str=""
+    maximum:bool=False
 
 
 @lru_cache(maxsize=1)
@@ -128,17 +130,18 @@ def modifiers(item,advanced=False):
     result=equipment(item)
     started=False
     seen=set()
-    tier=""
+    tier=affix=""
     for raw in lexicon.normalize_clipboard(item.raw).splitlines():
         if raw.startswith("Item Level:"):
             started=True
             continue
         if raw.startswith("{"):
+            affix="P" if re.search("prefix|префикс",raw,re.I) else "S" if re.search("suffix|суффикс",raw,re.I) else ""
             found=re.search(r"(?:tier|уровень|ранг|тир)\s*:?\s*(\d{1,2})\b",raw,re.I)
             tier="T"+found[1] if found else ""
             continue
         if raw.startswith("--------"):
-            tier=""
+            tier=affix=""
         if not started or not raw or raw.startswith(("--------","{","Note:","Price:","~",'"')) or raw in ("Corrupted","Mirrored","Split"):
             continue
         kind="implicit" if raw.lower().endswith(("(implicit)","(собственное)")) else "explicit"
@@ -165,7 +168,9 @@ def modifiers(item,advanced=False):
                 result.append(Mod(raw))
                 continue
             seen.add(key)
-            result.append(Mod(raw,key,sum(values)/len(values),tier))
+            rolls=re.findall(r"(\d+(?:\.\d+)?)\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)",raw)
+            maximum=len(rolls)==len(values) and all(float(lo)<=float(v)==float(hi) for v,lo,hi in rolls)
+            result.append(Mod(raw,key,sum(values)/len(values),tier,affix,maximum))
         if len(result)>=24:
             break
     return result

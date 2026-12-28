@@ -8,6 +8,7 @@ from queue import SimpleQueue
 import theme
 import market_history
 import rare_advisor
+import price_watch
 import trade_search as trade
 from guest_trade import market,Unavailable,message
 from orb_prices import game_text,price_text
@@ -46,6 +47,8 @@ class TradeHUD:
         self.league=app.cfg["league"]
         self.t=app.tr
         self.ru=app.cfg["lang"]=="ru"
+        self.mini=False
+        self.diff=None
         self.profile="quick"
         self.auto=app.cfg["network"] and app.cfg["guest_trade"]
         self.size=min(12,app.cfg["size"])
@@ -260,6 +263,89 @@ class TradeHUD:
             c.create_oval(x-2,y-2,x+2,y+2,fill=color,outline="")
             prev=i,x,y
 
+    def pin(self):
+        scope=(self.app.cfg["profile"],self.league)
+        if getattr(self.app,"pin_scope",None)!=scope:
+            self.app.pin_scope=scope
+            self.app.price_pins=[]
+        if self.batch:
+            bands=price_bands(self.batch,self.prices.rates if self.prices else {})
+            title=self.app.item_title(self.item.display_name)
+            estimate=" / ".join(show(b.middle) for b,show in bands)
+            stats=" · ".join(m.line for m in self.mods if m.key in self.selected)
+            row=title,estimate,stats
+            pins=self.app.price_pins
+            if row in pins:pins.remove(row)
+            pins.insert(0,row)
+            del pins[4:]
+        self.pins()
+
+    def pins(self):
+        t=self.t
+        self.clear()
+        bar=self.row()
+        self.button(bar,t("‹ Рынок","‹ Market"),self.home)
+        self.label(bar,t("Сравнение · до четырёх оценок","Compare · up to four estimates"),theme.VIOLET,True,side="left",padx=8)
+        def remove(i):
+            self.app.price_pins.pop(i)
+            self.pins()
+        for i,(name,price,stats) in enumerate(self.app.price_pins):
+            row=self.row(theme.PANEL)
+            self.button(row,"×",lambda i=i:remove(i),side="right")
+            self.label(row,self.app.local(price),theme.MINT,True,side="right",padx=6)
+            self.label(row,name[:32],theme.INK,True,side="left",padx=6)
+            self.label(self.row(),stats or "—",theme.SOFT,fill="x",padx=6).config(wraplength=self.width-20)
+        self.label(self.row(),t("Снимки цен этой сессии · без автообновления","Session snapshots · no automatic refresh"),theme.SOFT,padx=6)
+
+    def toggle_mini(self):
+        self.mini=not self.mini
+        self.home()
+
+    def without(self,m):
+        # Use the same query and first-page depth. Never mutate the active results.
+        if self.pending:return
+        t=self.t
+        self.pending=True
+        self.diff=t("Сравниваем…","Comparing…")
+        self.home()
+        low,high={},{}
+        for mod in self.mods:
+            if mod.key in self.selected and mod.key!=m.key:
+                lo,hi=self.bounds(mod)
+                if lo is not None:low[mod.key]=lo
+                if hi is not None:high[mod.key]=hi
+        queue=SimpleQueue()
+        def run():
+            try:
+                batch,_=market.find(self.league,self.item,low,self.exact,maximums=high,**self.options)
+                queue.put(batch)
+            except Unavailable as e:queue.put(e)
+            except Exception:queue.put(Unavailable("offline"))
+        def poll():
+            if not self.alive():return
+            if queue.empty():
+                self.app.root.after(70,poll)
+                return
+            self.pending=False
+            batch=queue.get()
+            if isinstance(batch,Unavailable):
+                self.diff=message(batch,t)
+            else:
+                changes=[]
+                for unit in ("div","ex","chaos"):
+                    pairs=[]
+                    for group in (self.batch,batch):
+                        offers=[(q,q.price) for q in group if q.price.split()[1]==unit and q.listing_seller]
+                        band=trade.market_range(offers,{"chaos":1,"exalted":1},{})
+                        if band and band.used>=4:pairs.append(band.middle)
+                    if len(pairs)==2:
+                        a,b=pairs
+                        changes.append(f"{a:g} → {b:g} {unit} ({b/a-1:+.0%})")
+                self.diff=t("Без фильтра ","Without filter ")+m.line[:35]+" · "+(" / ".join(changes) or t("мало общих данных","insufficient common data"))
+            self.home()
+        threading.Thread(target=run,daemon=True).start()
+        self.app.root.after(70,poll)
+
     def home(self):
         from guest_trade import age,activity
         self.clear()
@@ -267,7 +353,20 @@ class TradeHUD:
         bar=self.row()
         if hasattr(self,"origin"):
             self.button(bar,t("‹ Варианты","‹ Variants"),self.origin.open)
+        from market_art import thumbnail
+        self.art=thumbnail(bar,self.item.market_name,round(25*self.scale))
+        if self.art:tk.Label(bar,image=self.art,bg=bar["bg"]).pack(side="left")
         self.label(bar,t("Рынок","Trade"),theme.ACCENT,True,side="left",padx=6)
+        if not self.pending:
+            self.button(bar,t("Полный","Full") if self.mini else t("Мини","Mini"),self.toggle_mini).config(pady=2)
+            if self.batch:self.button(bar,t("+ Сравнить","+ Compare"),self.pin).config(pady=2)
+        if self.mini:
+            self.results=self.row()
+            if self.notice:self.label(self.results,self.notice,theme.SOFT,padx=5)
+            for band,show in price_bands(self.batch,self.prices.rates if self.prices else {}):
+                self.valuation(band,show)
+            if not self.pending:self.button(self.row(),t("Найти цены","Find prices"),self.start,True)
+            return
         if self.item.item_level:
             self.label(bar,f"iLvl {self.item.item_level}",theme.SOFT,side="left",padx=4)
         self.label(bar,self.app.league_title(self.league),theme.SOFT,side="right",padx=6)
@@ -319,11 +418,17 @@ class TradeHUD:
                             (265,t("Выставлено","Listed")),(478,t("Цена","Price"))):
                 head.create_text(round(x*self.scale),round(12*self.scale),anchor="e" if x==478 else "w",
                                  text=label,fill=theme.SOFT,font=("Segoe UI",self.size-1))
+        deals=price_watch.cheap(data)
+        if deals:
+            self.label(self.row(),t("⚠ Ниже медианы других продавцов · проверьте лот","⚠ Below other sellers · verify listing"),theme.VIOLET,padx=6)
+        if self.diff:
+            self.label(self.row(),self.diff,theme.MINT,padx=6).config(wraplength=self.width-15)
         for i,q in enumerate(data[self.page:self.page+self.per_page]):
             prop=next((x for x in q.properties if x.lower().startswith(("quality:","качество:"))),"")
             quality=re.search(r"[0-9]+%",prop)
             seller=f"#{q.listing_seller}" if q.listing_seller else "—"
             name=f"{q.level or '—'}        {quality[0] if quality else '—'}             {seller}"
+            if self.page+i in deals:name=f"⚠ −{deals[self.page+i]}%   "+name
             self.line(self.results,name,q.price,i+1,lambda q=q:self.detail(q),q.status,age(q.indexed,self.ru))
         if data:
             self.label(self.row(),t("Нажмите на лот для сравнения · цены объявлений",
@@ -356,6 +461,14 @@ class TradeHUD:
         for i,m in enumerate(mods):
             title=trade.translated_stat(m.line,m.key) if self.ru and m.key.startswith("explicit.") else m.line
             note(f"{i+1}   {title}",theme.INK if i<2 else theme.SOFT)
+        affixes=[m for m in self.mods if m.affix]
+        if affixes:
+            p=sum(m.affix=="P" for m in affixes)
+            note(t("Строки префиксов / суффиксов","Prefix / suffix lines")+f"  {p} / {len(affixes)-p}")
+        if self.item.corrupted:
+            note(t("Осквернено · проверьте ограничения крафта","Corrupted · check crafting restrictions"))
+        elif any(not m.maximum and re.search(r"\d\(\d+[-]",m.line) for m in mods):
+            note(t("Есть запас значений · проверьте диапазоны перед крафтом","Rolls have headroom · review ranges before crafting"),theme.VIOLET)
         if not self.batch:
             note(t("Выполните поиск на вкладке рынка.","Run a market search first."))
             return
@@ -536,6 +649,7 @@ class TradeHUD:
             self.label(bar,line,theme.INK,side="left",padx=5).config(wraplength=int(self.width*.73),justify="left")
         self.pager(len(rows),offset,9,lambda i:self.detail(q,i,analysis_page))
     def invalidate(self):
+        self.diff=None
         self.retry_at=0
         self.batch=()
         self.history_key=None
@@ -610,14 +724,14 @@ class TradeHUD:
                 title=("≤ " if i else "≥ ")+(f"{value:g}" if value is not None else "—")
                 self.button(bar,title,lambda m=m,i=i:self.number(m.line,self.bounds(m)[i],
                     lambda v:set_value(m,i,v),self.home),side="right").config(width=7,padx=3,pady=2,state="disabled" if self.pending else "normal")
-            if m.tier:
-                tier=self.label(bar,m.tier,theme.MINT,True,side="left",padx=4)
+            if m.tier or m.affix:
+                tier=self.label(bar,m.affix+m.tier,theme.MINT,True,side="left",padx=4)
                 tier.config(bg=theme.FIELD,padx=4,pady=2,cursor="arrow" if self.pending else "hand2")
                 tier.bind("<Button-1>",lambda e,k=m.key:toggle(k))
-            title=("✓ " if active else "○ ")+m.line
+            title=("✓ " if active else "○ ")+("MAX " if m.maximum else "")+m.line
             if m.key in self.simulated:
                 title+=f" → {self.simulated[m.key]:g}"
-            w=self.label(bar,title,theme.ACCENT if active else theme.INK,side="left",padx=5)
+            w=self.label(bar,title,theme.MINT if m.maximum else theme.VIOLET if m.tier=="T1" else theme.ACCENT if active else theme.INK,side="left",padx=5)
             w.pack_configure(fill="both",expand=True)
             w.config(wraplength=int(self.width*(.54 if m.tier else .61)),justify="left",cursor="arrow" if self.pending else "hand2")
             w.bind("<Button-1>",lambda e,k=m.key:toggle(k))
@@ -663,6 +777,8 @@ class TradeHUD:
             self.model(offset)
         for mod in mods[offset:offset+7]:
             row=self.row(theme.PANEL)
+            if mod.key in self.selected and self.batch and not self.simulated and len(self.batch)<=10 and not self.mini:
+                self.button(row,t("Без","Omit"),lambda m=mod:self.without(m),side="right")
             self.button(row,f"{self.simulated.get(mod.key,mod.value):g}",
                         lambda m=mod:self.number(m.line,self.simulated.get(m.key,m.value),
                         lambda v:save(m.key,v),lambda:self.model(offset)),mod.key in self.simulated,side="right").config(width=8)
@@ -767,6 +883,7 @@ class TradeHUD:
                     self.notice=t("Минимум выше максимума","Minimum exceeds maximum")
                     self.home()
                     return
+        self.diff=None
         options=dict(self.options)
         if maximums:
             options["maximums"]=maximums

@@ -1,0 +1,39 @@
+from types import SimpleNamespace
+import pytest
+import price_watch,preferences,trade_search
+from item_parser import parse_item
+
+
+def test_tiers_and_rolls():
+    item=parse_item("""Item Class: Rings
+Rarity: Rare
+Doom Song
+Gold Ring
+--------
+Item Level: 80
+--------
+{ Prefix Modifier "Foo" (Tier: 1) }
++100(95-100) to maximum Life
+{ Суффикс (Уровень: 3) }
++30(25-35)% to Fire Resistance""")
+    life,fire=[m for m in trade_search.filters_for(item) if m.key.startswith("explicit.")]
+    assert (life.affix,life.tier,life.maximum)==("P","T1",True)
+    assert (fire.affix,fire.tier,fire.maximum)==("S","T3",False)
+
+
+def test_alerts(tmp_path,monkeypatch):
+    monkeypatch.setattr(price_watch.storage,"HOME",tmp_path)
+    def watch(v,profile="a"):
+        return price_watch.changed(profile,"l",["a"],SimpleNamespace(league="l",lookup=lambda n:v),10)
+    assert not watch(1) and not watch(1.05) and not watch(None)
+    assert watch(1.11)[0][1]==pytest.approx(11)
+    assert not watch(1.11) and not watch(2,"b")
+    assert not watch(1.11)
+    assert preferences.clean(dict(watch_change=-1))["watch_change"]==0
+
+
+def test_other_sellers():
+    def row(n,p="10 chaos"):return SimpleNamespace(listing_seller=n,price=p)
+    group=[row(1,"2 chaos"),row(1),row(2),row(3),row(4),row(5,"12 div")]
+    assert not price_watch.cheap(group)
+    assert price_watch.cheap(group+[row(6)])=={0:80}

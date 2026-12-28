@@ -194,6 +194,12 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
                     app.root.update()
                     return
         raise AssertionError(text)
+    click(view.t("Мини","Mini"))
+    assert view.mini
+    click(view.t("Полный","Full"))
+    click(view.t("+ Сравнить","+ Compare"))
+    assert len(app.price_pins)==1
+    click(view.t("‹ Рынок","‹ Market"))
     click(view.t("Анализ","Analyze"))
     click(view.t("‹ Рынок","‹ Market"))
     click(view.t("История","History"))

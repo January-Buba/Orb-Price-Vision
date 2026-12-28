@@ -158,6 +158,20 @@ class Tray:
             self.send(0)
         return u.CallWindowProcW(c.c_void_p(self.previous),w.HWND(hwnd),message,c.c_size_t(wp),c.c_ssize_t(lp))
 
+    def notify(self,title,text):
+        class Balloon(c.Structure):
+            _fields_=self.Data._fields_+[("state",w.DWORD),("mask",w.DWORD),("info",c.c_wchar*256),
+                      ("timeout",w.UINT),("title",c.c_wchar*64),("kind",w.DWORD)]
+        data=Balloon()
+        data.size=c.sizeof(Balloon)
+        data.window=self.hwnd
+        data.id=1
+        data.flags=16
+        data.title=title[:62]
+        data.info=text[:245]
+        data.kind=1
+        return c.windll.shell32.Shell_NotifyIconW(1,c.byref(data))
+
     def menu(self):
         if not self.previous:return
         u.CreatePopupMenu.restype=w.HMENU
