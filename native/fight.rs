@@ -444,19 +444,42 @@ pub fn plan(s: &Value) -> Value {
             best = p
         }
     }
-    let own = best.map(|i| a[i]);
-    let (win, lost) = chance(own, b, proof.iter());
-    let first = (0..8)
-        .filter(|&i| b[i].n > 0.)
-        .map(|i| {
-            let mut enemy = b;
-            enemy[i] = Unit::default();
-            (
-                i,
-                chance(own, enemy, search.iter().chain(proof.iter().take(26))),
-            )
-        })
-        .max_by(|a, b| a.1 .0.total_cmp(&b.1 .0).then(b.1 .1.total_cmp(&a.1 .1)))
-        .map(|x| x.0);
-    json!({"order":best,"win":win,"lost":lost,"first":first,"played":known.len()*14+480})
+    // Compare finalists under identical assumptions. Include the card order as a reference.
+    let original = [0usize, 1, 2, 3, 4, 5, 6, 7];
+    let mut ranked: Vec<_> = known.keys().copied().collect();
+    ranked.sort_by(|x,y| known[y].total_cmp(&known[x]).then(x.cmp(y)));
+    let mut candidates = vec![original, best, line];
+    candidates.extend(ranked.into_iter().take(6));
+    candidates.sort();
+    candidates.dedup();
+    let mut results: Vec<_> = candidates.iter().map(|&order| {
+        let (win,lost)=chance(order.map(|i| a[i]),b,proof.iter());
+        (order,win,lost)
+    }).collect();
+    results.sort_by(|x,y| y.1.total_cmp(&x.1).then(x.2.total_cmp(&y.2)));
+    let winner=results[0];
+    let safe=*results.iter().filter(|x| x.1+0.05>=winner.1 && x.1>0.)
+        .min_by(|x,y| x.2.total_cmp(&y.2).then(y.1.total_cmp(&x.1))).unwrap_or(&winner);
+    let reference=*results.iter().find(|x| x.0==original).unwrap();
+    let mut plans=Vec::new();
+    for (mode,(order,win,lost)) in [("win",winner),("save",safe),("cards",reference)] {
+        let own=order.map(|i|a[i]);
+        let first = (0..8)
+            .filter(|&i| b[i].n > 0.)
+            .map(|i| {
+                let mut enemy = b;
+                enemy[i] = Unit::default();
+                (i,chance(own, enemy, search.iter().chain(proof.iter().take(26))))
+            })
+            .max_by(|a, b| a.1 .0.total_cmp(&b.1 .0).then(b.1 .1.total_cmp(&a.1 .1)))
+            .map(|x| x.0);
+        plans.push(json!({"mode":mode,"order":order,"win":win,"lost":lost,"first":first}));
+    }
+    let mut summary=plans[0].clone();
+    summary["played"]=json!(known.len()*search.len()+results.len()*proof.len()
+        +plans.len()*b.iter().filter(|u|u.n>0.).count()*40);
+    summary["samples"]=json!(proof.len());
+    summary["candidates"]=json!(results.len());
+    summary["plans"]=json!(plans);
+    summary
 }

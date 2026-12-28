@@ -110,12 +110,33 @@ def reason(t,step,goal):
     return t("Связка для следующих ходов","Setup for later moves")
 
 
+def road_directions(board,exits,i):
+    # Same direction order and connection test as the Rust planner.
+    mask=0
+    own=exits.get(str(i),15)
+    for direction,delta in enumerate((-9,1,9,-1)):
+        j=i+delta
+        if not 0<=j<81 or abs(i%9-j%9)>1 or not board[j] or board[j]=="reward":
+            continue
+        opposite=1<<((direction+2)%4)
+        if board[j]!="path" or own&(1<<direction) or exits.get(str(j),15)&opposite:
+            mask|=1<<direction
+    return mask
+
+
+def road(c,x,y,size,mask,color):
+    # A short paved segment distinguishes an isolated road from an empty target.
+    offsets=[(dx,dy) for i,(dx,dy) in enumerate(DIRECTIONS) if mask&(1<<i)]
+    if not offsets:offsets=[(-.65,.65),(.65,-.65)]
+    for width,ink in ((.36,theme.BG),(.27,color),(.12,theme.FIELD)):
+        for dx,dy in offsets:
+            c.create_line(x,y,x+dx*size,y+dy*size,fill=ink,width=max(1,size*width),
+                          capstyle="round",tags="built_road")
+
+
 def symbol(c,x,y,k,size,exits=15):
     if k=="path":
-        for i,(dx,dy) in enumerate(DIRECTIONS):
-            if exits&(1<<i):
-                c.create_line(x,y,x+dx*size*.43,y+dy*size*.43,fill=theme.ACCENT,width=max(2,size*.16),capstyle="round")
-        c.create_oval(x-3,y-3,x+3,y+3,fill=theme.MINT,outline="")
+        road(c,x,y,size*.4,exits,theme.ACCENT)
     elif k in strategy.icons():
         if not hasattr(c,"temple_art"):c.temple_art={}
         if (k,size) not in c.temple_art:
@@ -148,8 +169,13 @@ def draw(app,area,s,result):
         symbol(c,left+13*scale,cy,step["k"],round(36*scale),card.get("exits",15))
         tag(left+42*scale,cy,f'{j}   {cell(step["i"])}   {name(app.tr,step["k"])}   ·   №{step["n"]+1}',theme.INK,"w")
         px,py=s["spots"][step["i"]]
-        symbol(c,px*w,py*h,step["k"],round(43*scale),card.get("exits",15))
-        tag(px*w-21*scale,py*h-16*scale,str(j),theme.MINT)
+        if step["k"]=="path":
+            radius=round(14*scale)
+            c.create_oval(px*w-radius,py*h-radius,px*w+radius,py*h+radius,fill=theme.MINT,outline=theme.BG)
+            c.create_text(px*w,py*h,text=str(j),font=("Segoe UI",-round(16*scale),"bold"),fill=theme.BG)
+        else:
+            symbol(c,px*w,py*h,step["k"],round(43*scale),card.get("exits",15))
+            tag(px*w-21*scale,py*h-16*scale,str(j),theme.MINT)
     if s["unclear"] or s["unsure"] or not result["steps"]:
         tag(left,338*scale,app.tr("Проверьте карты в «Инструментах»","Check cards in Tools"),theme.SOFT,"w")
 
@@ -234,6 +260,19 @@ def page(tools):
             border=theme.MINT if best else theme.ACCENT if rank is not None or k else theme.SELECT
             c.create_polygon(x-radius,y,x,y-radius,x+radius,y,x,y+radius,outline=border,
                 fill=theme.SELECT if k or best else theme.BG,width=2 if best else 1,dash=(3,2) if rank is not None and not best else ())
+        # Paint roads after the cell backgrounds and before room icons.
+        for i,k in enumerate(current["kind"]):
+            if k!="path":continue
+            x,y=centers[i]
+            mask=road_directions(current["kind"],s["exits"],i)
+            if i==76:mask|=4
+            if not mask and str(i) in s["exits"]:mask=s["exits"][str(i)]
+            road(c,x,y,d*.55,mask,theme.ACCENT if current["inside"][i] else theme.SOFT)
+        for i,k in enumerate(current["kind"]):
+            x,y=centers[i]
+            rank=places.get(i)
+            best=rank==0
+            if k=="path":continue
             if k:
                 symbol(c,x,y,k,max(10,int(1.43*d)),s["exits"].get(str(i),15))
                 if k!="path" and current["tier"][i]:
@@ -242,15 +281,18 @@ def page(tools):
                 c.create_text(x,y,text="?",fill=theme.SOFT)
             elif i in planned and not editing:
                 n,a=planned[i]
-                symbol(c,x,y,a["k"],max(10,int(1.22*d)),s["hand"][a["n"]].get("exits",15))
-                c.create_oval(x-d*.83,y-d*.8,x-d*.1,y-d*.07,fill=theme.ACCENT,outline="")
-                c.create_text(x-d*.47,y-d*.44,text=str(n),fill=theme.BG,font=("Segoe UI",-max(9,int(.5*d)),"bold"))
+                if a["k"]!="path":
+                    symbol(c,x,y,a["k"],max(10,int(1.22*d)),s["hand"][a["n"]].get("exits",15))
+                    x,y=x-d*.47,y-d*.44
+                r=d*.36
+                c.create_oval(x-r,y-r,x+r,y+r,fill=theme.MINT if n==1 else theme.ACCENT,outline="",tags="suggestion")
+                c.create_text(x,y,text=str(n),fill=theme.BG,font=("Segoe UI",-max(9,int(.5*d)),"bold"))
             elif rank is not None or editing or i==4:
                 c.create_text(x,y,text=cell(i),fill=theme.MINT if best else theme.SOFT,font=("Segoe UI",-max(8,int(d*.48)),"bold"))
         x,y=centers[4]
         symbol(c,x+d,y-d,"atziri",max(10,int(1.65*d)))
         x,y=centers[76]
-        c.create_oval(x-d*1.35,y+d*.65,x-d*.65,y+d*1.35,fill=theme.MINT,outline="")
+        c.create_polygon(x-d*.8,y+d*.8,x-d*.83,y+d*1.22,x-d*1.22,y+d*.83,fill=theme.MINT,outline="")
         for j in range(6):
             x=26+j*52
             hand.create_rectangle(x-24,6,x+24,57,fill=theme.SELECT if j==selected else theme.PANEL,

@@ -18,6 +18,16 @@ def test_reward_switch_and_rows():
     assert [i for i,_ in live.vendor_rows(offers)]==["2","1"]
 
 
+def test_road_links():
+    import temple
+    board=temple.empty()["board"]
+    board[67]=board[58]="path"
+    assert temple.road_directions(board,{},67)==5
+    assert temple.road_directions(board,{"67":4,"58":1},67)==4
+    board[8]=board[9]="path"
+    assert temple.road_directions(board,{},8)==0
+
+
 def test_temple_projection():
     import temple,strategy
     s=temple.empty()
@@ -36,6 +46,18 @@ def test_temple_projection():
     assert temple.next_preview(s,plan) is None
 
 
+def test_tactics():
+    import strategy,workshop,army_field
+    stacks=[army_field.Stack(t,0,0,i+4) for i,t in enumerate(workshop.data()["troops"][:8])]
+    result=strategy.battle([stacks,stacks[::-1]])
+    win,save,cards=result["plans"]
+    assert win["win"]>=save["win"]>=win["win"]-.05001
+    assert win["win"]>=cards["win"] and save["lost"]<=win["lost"]
+    assert result["samples"]==160 and cards["order"]==list(range(8))
+    for plan in result["plans"]:
+        assert sorted(plan["order"])==list(range(8)) and plan["first"] in range(8)
+
+
 def test_tiers_and_rolls():
     item=parse_item("""Item Class: Rings
 Rarity: Rare
@@ -50,7 +72,17 @@ Item Level: 80
 +30(25-35)% to Fire Resistance""")
     life,fire=[m for m in trade_search.filters_for(item) if m.key.startswith("explicit.")]
     assert (life.affix,life.tier,life.maximum)==("P","T1",True)
+    assert life.ceiling==100 and fire.ceiling==35
     assert (fire.affix,fire.tier,fire.maximum)==("S","T3",False)
+
+
+def test_favourite_trends(tmp_path,monkeypatch):
+    monkeypatch.setattr(price_watch.storage,"HOME",tmp_path)
+    for stamp in [86400,86430,172900]:
+        price_watch.capture("p","l",["x"],SimpleNamespace(league="l",fetched_at=stamp,lookup=lambda n:3))
+    assert price_watch.history("p","l","x",1,172902)==[(172900,3)]
+    assert len(price_watch.history("p","l","x",7,172902))==2
+    assert not price_watch.history("p","other","x",30,172902)
 
 
 def test_alerts(tmp_path,monkeypatch):
@@ -69,3 +101,34 @@ def test_other_sellers():
     group=[row(1,"2 chaos"),row(1),row(2),row(3),row(4),row(5,"12 div")]
     assert not price_watch.cheap(group)
     assert price_watch.cheap(group+[row(6)])=={0:80}
+
+
+@pytest.mark.parametrize("kind",["ritual","expedition","runes"])
+def test_repeat_stops_on_close(kind):
+    from unittest.mock import Mock,patch
+    from contextlib import nullcontext
+    import live_scan as live
+    from PIL import Image
+    area=(1,0,0,1280,720)
+    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1,winfo_ismapped=lambda:False),
+        cfg=dict(auto_ritual=True,auto_expedition=True,reward_refresh=True,live_runes=True,live_ritual=True),
+        ninja=SimpleNamespace(_cache=True),labels=Mock(bar=None),_busy=False,_scanning=False,_stash_scanning=False)
+    scan=live.LiveScan(app)
+    scan.view=Mock()
+    with patch.object(live,"game_rect",return_value=area),patch.object(live.desktop,"alt_held",return_value=False),patch.object(live.desktop,"hidden_from_capture",return_value=nullcontext()),patch.object(live.ImageGrab,"grab",return_value=Image.new("RGB",(1280,720))) as grab,patch.object(live.time,"monotonic",return_value=1.) as clock:
+        scan.tick()
+        scan.pending.put((scan.epoch,(kind,None,[dict(name="Orb",count=2,total=1.,rect=(0,0,40,40))],{})))
+        scan.tick()
+        assert scan.request[-1]==2.5
+        scan.reader.analyze=Mock(return_value=None)
+        clock.return_value=2.49
+        scan.tick()
+        grab.assert_not_called()
+        clock.return_value=2.5
+        scan.tick()
+        scan.thread.join(2)
+        scan.tick()
+        assert scan.shown is None and scan.request is None
+        clock.return_value=5.
+        scan.tick()
+        grab.assert_called_once()

@@ -47,6 +47,54 @@ class Tools:
         self.tree=tree
         return tree
 
+    def deployment(self):
+        import army_field
+        t=self.t
+        teams,order,stats=self.app.last_deployment
+        for child in self.body.winfo_children():child.destroy()
+        head=row(self.body,pady=4)
+        button(head,t("‹ Армия","‹ Army"),lambda:self.open(0))
+        label(head,t("Последний скан","Last scan"),12,theme.VIOLET,True,side="left")
+        if stats:
+            self.hint(t("Вариантов","Finalists")+f"  {stats['candidates']}   ·   "+
+                t("Сценариев на вариант","Trials per formation")+f"  {stats['samples']}")
+        else:
+            self.hint(t("Быстрая расстановка по видимым отрядам. Для моделирования нужны оба полных состава и численность.",
+                        "Quick placement from visible units. Simulation requires two complete armies and counts."))
+        choices=row(self.body,pady=5)
+        buttons=[]
+        summary=label(self.body,"",10,theme.MINT,True,pady=6)
+        table=self.grid([(t("Линия","Lane"),80),(t("Спереди","Front"),210),
+                         (t("Сзади","Back"),210),(t("Противник","Enemy"),250)])
+        def unit(s):
+            if s is None:return "—"
+            return t(w.russian().get(s.troop["id"],s.troop["n"]),s.troop["n"])+f" ×{s.count or '?'}"
+        def show(plan):
+            for i,b in enumerate(buttons):
+                active=stats["plans"][i] is plan
+                b.config(bg=theme.ACCENT if active else theme.FIELD,fg=theme.BG if active else theme.INK)
+            table.delete(*table.get_children())
+            own,enemy=teams
+            placement=plan["order"] if plan else order
+            def stack(i):
+                index=placement[i]
+                return unit(own[index]) if index>=0 else "—"
+            if plan:
+                delta=plan["win"]-stats["plans"][-1]["win"]
+                summary.config(text=t("К порядку карт","Compared with card order")+f"  {delta*100:+.1f} "+
+                    t("п.п.   ·   Приоритет ","pp   ·   Focus ")+unit(enemy[plan["first"]]))
+            for i in range(4):
+                rivals=" / ".join(unit(enemy[j]) for j in (i,i+4))
+                table.insert("","end",values=(f"{i+1} / {i+5}",stack(i),stack(i+4),rivals),
+                    tags=("active",) if plan and plan["first"]%4==i else ())
+        if stats:
+            for p in stats["plans"]:
+                text=army_field.plan_title(t,p["mode"])+f'   {p["win"]:.0%} / {p["lost"]:.0%}'
+                buttons.append(button(choices,text,lambda p=p:show(p)))
+            self.hint(t("Победы / потери мощи в победах. При нуле побед показаны средние потери во всех сценариях.",
+                        "Wins / power lost in wins. With no wins, losses cover all trials."))
+        show(stats["plans"][0] if stats else None)
+
     def army(self):
         t=self.t
         def troop_name(a):
@@ -100,6 +148,8 @@ class Tools:
                 note.config(text=t("Сходство","Similarity")+f" · {score:.0%}")
             else:
                 note.config(text=t("Не распознано. Выберите отряд вручную.","Unknown. Choose manually."))
+        if getattr(self.app,"last_deployment",None):
+            button(actions,t("Последний бой","Last battle"),self.deployment,True)
         button(actions,t("Открыть снимок","Open image"),lambda:self.crop(found))
         button(actions,t("Из буфера","Paste image"),lambda:self.crop(found,True))
         pick.bind("<<ComboboxSelected>>",refresh)

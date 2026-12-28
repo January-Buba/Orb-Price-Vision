@@ -176,15 +176,11 @@ class TradeHUD:
         if status:
             color={"online":theme.MINT,"afk":"#dfa2ec","offline":theme.SOFT}.get(status,theme.DIM)
             text(8,"●",color)
-            from tkinter.font import Font
-            font=Font(root=c,font=("Segoe UI",self.size-1))
-            shown=title
-            if font.measure(title)>233*self.scale:
-                shown=title[:30]
-                while shown and font.measure(shown+"…")>233*self.scale:
-                    shown=shown[:-1]
-                shown+="…"
-            text(27,shown,theme.INK)
+            level,quality,seller,discount=title
+            text(27,level,theme.INK)
+            text(72,quality,theme.SOFT)
+            text(144,seller,theme.INK)
+            if discount:text(191,f"⚠ −{discount}%",theme.VIOLET)
             text(265,age,theme.SOFT)
         else:
             text(10,title[:37],theme.ACCENT if not fn else theme.INK)
@@ -355,11 +351,16 @@ class TradeHUD:
             self.button(bar,t("‹ Варианты","‹ Variants"),self.origin.open)
         from market_art import thumbnail
         self.art=thumbnail(bar,self.item.market_name,round(25*self.scale))
-        if self.art:tk.Label(bar,image=self.art,bg=bar["bg"]).pack(side="left")
+        if not self.art:
+            from orbit_icons import glyph
+            self.art=glyph(bar,0xE8EC if self.item.rarity=="Rare" else 0xECA5,19,theme.VIOLET)
+        tk.Label(bar,image=self.art,bg=bar["bg"]).pack(side="left")
         self.label(bar,t("Рынок","Trade"),theme.ACCENT,True,side="left",padx=6)
         if not self.pending:
             self.button(bar,t("Полный","Full") if self.mini else t("Мини","Mini"),self.toggle_mini).config(pady=2)
             if self.batch:self.button(bar,t("+ Сравнить","+ Compare"),self.pin).config(pady=2)
+            elif getattr(self.app,"pin_scope",None)==(self.app.cfg["profile"],self.league) and self.app.price_pins:
+                self.button(bar,t("Сравнить","Compare"),self.pins).config(pady=2)
         if self.mini:
             self.results=self.row()
             if self.notice:self.label(self.results,self.notice,theme.SOFT,padx=5)
@@ -427,8 +428,7 @@ class TradeHUD:
             prop=next((x for x in q.properties if x.lower().startswith(("quality:","качество:"))),"")
             quality=re.search(r"[0-9]+%",prop)
             seller=f"#{q.listing_seller}" if q.listing_seller else "—"
-            name=f"{q.level or '—'}        {quality[0] if quality else '—'}             {seller}"
-            if self.page+i in deals:name=f"⚠ −{deals[self.page+i]}%   "+name
+            name=(str(q.level or "—"),quality[0] if quality else "—",seller,deals.get(self.page+i))
             self.line(self.results,name,q.price,i+1,lambda q=q:self.detail(q),q.status,age(q.indexed,self.ru))
         if data:
             self.label(self.row(),t("Нажмите на лот для сравнения · цены объявлений",
@@ -444,12 +444,46 @@ class TradeHUD:
             self.label(self.row(),t("Качество","Quality")+f" ≥ {self.item.quality or 0}%   ·   "+
                        t("Гнёзда","Sockets")+f" ≥ {trade.sockets(self.item)}",theme.SOFT,side="left")
 
+    def roll_preview(self):
+        t=self.t
+        self.clear()
+        bar=self.row()
+        self.button(bar,t("‹ Анализ","‹ Analysis"),self.rare_analysis)
+        self.label(bar,t("Потенциал свойств","Roll potential"),theme.VIOLET,True,side="left",padx=8)
+        def note(text):
+            self.label(self.row(),text,theme.SOFT,padx=6,fill="x").config(wraplength=self.width-24,justify="left")
+        if self.item.corrupted or re.search(r"(?im)^(mirrored|отражено|отзеркалено)$",self.item.raw):
+            note(t("Осквернённый или отражённый предмет. Обычное изменение свойств ограничено.",
+                   "Corrupted or mirrored item. Normal modifications are restricted."))
+            return
+        mods=[m for m in self.mods if m.key.startswith("explicit.") and m.ceiling is not None]
+        if not mods:
+            note(t("Не указаны диапазоны. Скопируйте расширенное описание предмета для анализа.",
+                   "Ranges unavailable. Copy advanced item information for this analysis."))
+            return
+        note(t("Верхняя граница текущего тира. Изменения других свойств и расходы не учтены.",
+               "Upper limit of this tier. Other rolls and costs are not modelled."))
+        def preview(m):
+            self.simulated[m.key]=m.ceiling
+            self.selected.add(m.key)
+            self.overrides.pop(m.key,None)
+            self.invalidate()
+            self.model()
+        for m in sorted(mods,key=lambda m:m.ceiling-m.value,reverse=True)[:8]:
+            row=self.row(theme.PANEL)
+            if not m.maximum:
+                self.button(row,t("В модель","Model"),lambda m=m:preview(m),side="right")
+            self.label(row,"MAX" if m.maximum else f"{m.value:g} → {m.ceiling:g}",
+                       theme.MINT if m.maximum else theme.ACCENT,True,side="right",padx=6)
+            self.label(row,m.line,side="left",padx=5).config(wraplength=int(self.width*.53),justify="left")
+
     def rare_analysis(self,offset=0):
         self.clear()
         t=self.t
         bar=self.row()
         self.button(bar,t("‹ Рынок","‹ Market"),self.home)
         self.label(bar,t("Анализ редкого предмета","Rare item analysis"),theme.VIOLET,True,side="left",padx=8)
+        self.button(bar,t("Потенциал","Potential"),self.roll_preview,side="right")
         mods=rare_advisor.drivers(self.item)
         def note(text,color=theme.SOFT):
             self.label(self.row(),text,color,padx=6,fill="x").config(wraplength=self.width-24,justify="left")
@@ -725,10 +759,14 @@ class TradeHUD:
                 self.button(bar,title,lambda m=m,i=i:self.number(m.line,self.bounds(m)[i],
                     lambda v:set_value(m,i,v),self.home),side="right").config(width=7,padx=3,pady=2,state="disabled" if self.pending else "normal")
             if m.tier or m.affix:
-                tier=self.label(bar,m.affix+m.tier,theme.MINT,True,side="left",padx=4)
+                prefix={"P":t("Пр ","P "),"S":t("Суф ","S ")}.get(m.affix,"")
+                tier=self.label(bar,prefix+m.tier,theme.MINT,True,side="left",padx=4)
                 tier.config(bg=theme.FIELD,padx=4,pady=2,cursor="arrow" if self.pending else "hand2")
                 tier.bind("<Button-1>",lambda e,k=m.key:toggle(k))
-            title=("✓ " if active else "○ ")+("MAX " if m.maximum else "")+m.line
+            caption=trade.translated_stat(m.line,m.key) if self.ru and "(" not in m.line else m.line
+            if self.ru and m.key.startswith("pseudo."):
+                caption=caption.replace("Elemental resistance","Сопротивление стихиям").replace("Resistance","Все сопротивления").replace("Attributes","Характеристики")
+            title=("✓ " if active else "○ ")+("MAX " if m.maximum else "")+caption
             if m.key in self.simulated:
                 title+=f" → {self.simulated[m.key]:g}"
             w=self.label(bar,title,theme.MINT if m.maximum else theme.VIOLET if m.tier=="T1" else theme.ACCENT if active else theme.INK,side="left",padx=5)

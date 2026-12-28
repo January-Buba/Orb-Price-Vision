@@ -146,6 +146,7 @@ def draw(app,area,teams,order,stats=None):
     finally:
         del labels.live_geometry
     c=labels.canvas
+    c.delete("all")
     k=height/1440
     t=app.tr
     own,foes=teams
@@ -172,6 +173,8 @@ def draw(app,area,teams,order,stats=None):
     if stats:
         badge(30,125,t("Победы в модели","Simulated wins")+f"  {stats['win']:.0%}    "+
               t("Потери мощи","Power lost")+f"  {stats['lost']:.1%}",theme.MINT,17,"w")
+        if stats.get("mode"):
+            badge(30,162,plan_title(t,stats["mode"])+"  ·  "+t("модель, не гарантия","model only"),theme.VIOLET,16,"w")
         if stats.get("first") is not None:
             target=foes[stats["first"]]
             badge(target.x+30,target.y+109,t("Приоритет","Focus"),theme.ACCENT,16)
@@ -181,7 +184,12 @@ def draw(app,area,teams,order,stats=None):
         badge(30,164,t("?  Численность неизвестна","?  Unknown count"),theme.SOFT,16,"w")
 
 
-def controls(app,area,temple_mode):
+def plan_title(t,mode):
+    return {"win":t("К победе","Win rate"),"save":t("Беречь армию","Limit losses"),
+            "cards":t("Как на картах","Card order")}[mode]
+
+
+def controls(app,area,temple_mode,teams=None,stats=None):
     from dashboard import button
     import desktop,preferences,tkinter as tk
     from live_scan import game_rect
@@ -221,6 +229,17 @@ def controls(app,area,temple_mode):
             refresh()
         auto=button(win,caption(),toggle)
         auto.config(fg=theme.MINT if app.cfg["army_auto"] else theme.INK)
+        if stats and stats.get("plans"):
+            choices=stats["plans"]
+            def switch():
+                if game_rect()!=area:return
+                selector.index=(selector.index+1)%len(choices)
+                plan=choices[selector.index]
+                selector.config(text=plan_title(t,plan["mode"])+"  ↻")
+                draw(app,area,teams,plan["order"],plan)
+            selector=button(win,plan_title(t,choices[0]["mode"])+"  ↻",switch)
+            selector.config(width=16)
+            selector.index=0
     else:
         import temple
         def cycle():
@@ -287,8 +306,9 @@ def request(app,temple_mode=False):
             if update:update(copy_state,order)
             temple.draw(app,area,teams,order)
         else:
+            app.last_deployment=(teams,order,stats)
             draw(app,area,teams,order,stats)
-        controls(app,area,temple_mode)
+        controls(app,area,temple_mode,teams,stats)
         app.root.after(150,tick)
     def worker():
         teams=order=stats=None

@@ -258,6 +258,8 @@ class Vision(Dashboard,Overlay):
         if (cfg["profile"],cfg["league"])!=(self.cfg["profile"],self.cfg["league"]):
             self.appraisal=None
             self.last_appraised=None
+            self.price_pins=[]
+            self.watch_summary=""
         if (cfg["network"],cfg["league"])!=(self.cfg["network"],self.cfg["league"]):
             self.ninja.stop.set()
             self.ninja=NinjaClient(cfg["league"],cfg["ninja_ttl_seconds"])

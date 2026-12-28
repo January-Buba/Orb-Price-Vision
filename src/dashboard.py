@@ -447,8 +447,9 @@ class Dashboard:
     def check_stars(self):
         import price_watch
         try:
-            alerts=price_watch.changed(self.cfg["profile"],self.cfg["league"],
-                storage.read(self.favorites(),[]),self.ninja._cache,self.cfg["watch_change"])
+            stars=storage.read(self.favorites(),[])
+            price_watch.capture(self.cfg["profile"],self.cfg["league"],stars,self.ninja._cache)
+            alerts=price_watch.changed(self.cfg["profile"],self.cfg["league"],stars,self.ninja._cache,self.cfg["watch_change"])
         except OSError:
             logging.warning("Could not save watchlist")
             return
@@ -712,6 +713,16 @@ class Dashboard:
             pct=self.cfg["watch_change"]
             return self.tr("★ Уведомления ","★ Alerts ")+(f"±{pct}%" if pct else self.tr("выкл","off"))
         alert_button=button(watch,title(),cycle_watch)
+        self.chart_days=0
+        self.periods={}
+        def period(days):
+            self.chart_days=days
+            for key,btn in self.periods.items():
+                btn.config(fg=theme.ACCENT if key==days else theme.INK)
+            self.market_trend()
+        for days,caption in [(30,t("30 д","30d")),(7,t("7 д","7d")),(1,t("24 ч","24h")),(0,"poe.ninja")]:
+            btn=self.periods[days]=button(watch,caption,lambda d=days:period(d),side="right",padx=2)
+            btn.config(padx=6,pady=4,fg=theme.ACCENT if not days else theme.INK)
         self.watch_label=label(watch,getattr(self,"watch_summary",""),9,theme.MINT,side="left")
         self.market_chart=tk.Canvas(self.main,bg=theme.PANEL,highlightthickness=0,height=60)
         self.market_chart.pack(fill="x",side="bottom",pady=(6,0))
@@ -719,6 +730,7 @@ class Dashboard:
         self.tree.bind("<Double-1>",self.star)
         self.tree.bind("<Return>",self.star)
         self.populate()
+        self.check_stars()
 
     def market_trend(self,event=None):
         if self.page!=1 or not self.market_chart.winfo_exists():
@@ -730,6 +742,27 @@ class Dashboard:
         if selection and self.market_snapshot and int(selection[0])<len(self.results):
             name=self.results[int(selection[0])][0]
             text=self.item_title(name)[:35]
+            if self.chart_days:
+                import price_watch,time
+                now=time.time()
+                points=price_watch.history(self.cfg["profile"],self.cfg["league"],name,self.chart_days,now)
+                if points:
+                    change=points[-1][1]/points[0][1]-1
+                    text+=f" · {points[-1][1]:.4g} div · "+(f"{change:+.1%}" if len(points)>1 else self.tr("Первая точка","First sample"))
+                    values=[p for _,p in points]
+                    low,high=min(values),max(values)
+                    color=theme.MINT if change>=0 else theme.VIOLET
+                    width=min(310,c.winfo_width()*.37)
+                    coords=[(c.winfo_width()-18-width*(now-stamp)/(86400*self.chart_days),
+                             30 if low==high else 49-38*(price-low)/(high-low)) for stamp,price in points]
+                    if len(coords)>1:c.create_line(*coords,fill=color,width=2)
+                    x,y=coords[-1]
+                    c.create_oval(x-3,y-3,x+3,y+3,fill=color,outline="")
+                else:
+                    text=self.tr("Добавьте в избранное двойным щелчком. История копится при обновлении цен.",
+                                 "Double-click to favourite. History builds up on price refresh.")
+                c.create_text(14,30,anchor="w",fill=theme.INK,text=text,font=("Segoe UI",10,"bold"))
+                return
             previous=getattr(self.ninja,"previous",None)
             old=previous.lookup(name) if previous and previous.league==self.market_snapshot.league else None
             if old:
@@ -1324,7 +1357,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","2.3.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","2.7.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:

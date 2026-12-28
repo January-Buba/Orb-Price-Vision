@@ -108,6 +108,11 @@ assert not app.results and "Минимум" in app.note["text"]
 app.reset_market()
 app.win.update()
 assert len(app.results)==2 and app.price_unit=="divine" and not app.query.get()
+app.tree.selection_set("0")
+for period in (1,7,30,0):
+    app.periods[period].invoke()
+    app.win.update()
+    assert app.chart_days==period
 market=app.tree
 nav=app.nav[0]
 for page in (5,0,1):
@@ -201,6 +206,8 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     assert len(app.price_pins)==1
     click(view.t("‹ Рынок","‹ Market"))
     click(view.t("Анализ","Analyze"))
+    click(view.t("Потенциал","Potential"))
+    click(view.t("‹ Анализ","‹ Analysis"))
     click(view.t("‹ Рынок","‹ Market"))
     click(view.t("История","History"))
     click(view.t("24 ч","24h"))
@@ -304,9 +311,9 @@ def controls(parent):
             yield child
         yield from controls(child)
 switches=list(controls(app.main))
-assert len(switches)==len(modules.MODULES)+2==8
+assert len(switches)==len(modules.MODULES)+4==10
 assert all(w.winfo_ismapped() and w.winfo_rooty()+w.winfo_height()<=app.win.winfo_rooty()+app.win.winfo_height() for w in switches)
-for switch,(key,*_) in zip(switches,modules.MODULES+(("auto_ritual",),("auto_expedition",))):
+for switch,(key,*_) in zip(switches,modules.MODULES+(("auto_ritual",),("auto_expedition",),("reward_refresh",),("expedition_list",))):
     previous=app.cfg[key]
     switch.invoke()
     assert app.cfg[key]!=previous and preferences.load()[key]!=previous
@@ -351,7 +358,18 @@ with patch.object(live_scan,"game_rect",return_value=area),patch.object(army_fie
     grab.assert_called_once()
     canvas=app.labels.canvas
     assert sum(canvas.type(i)=="text" for i in canvas.find_all())>=18
-    assert main.desktop.u.GetWindowLongW(app.labels._hwnd(),-20)&0x20
+    style=main.desktop.u.GetWindowLongW(app.labels._hwnd(),-20)
+    assert style&0x20 and style&0x80 and not style&0x40000
+    selector=next(b for b in app.labels.strategy_bar.winfo_children() if isinstance(b,tk.Button) and "↻" in b["text"])
+    selector.invoke()
+    app.root.update()
+    assert "Беречь" in selector["text"]
+    assert grab.call_count==1
+    app.tools.open(0)
+    app.tools.deployment()
+    app.win.update()
+    assert len(app.tools.tree.get_children())==4
+    app.tools.open(1)
     app._action_handlers()["hotkey_hide"]()
     app.root.update()
     assert not app.labels.win.winfo_viewable()
@@ -364,6 +382,11 @@ with patch.object(live_scan,"game_rect",return_value=area),patch.object(army_fie
         app.root.after(200,wait_scan)
         app.root.mainloop()
         assert any("E8" in canvas.itemcget(i,"text") for i in canvas.find_all() if canvas.type(i)=="text")
+        assert app.tools.temple_canvas.find_withtag("suggestion")
+        assert app.tools.temple_canvas.find_withtag("built_road")
+        assert str(app.tools.preview_temple["state"])=="normal"
+        app.tools.preview_temple.invoke()
+        assert len(app.temple_draft["hand"])==0 and len(app.temple_seen["hand"])==1
         app.tools.clear_temple.invoke()
         app.root.update()
         assert not hasattr(app,"temple_seen") and not app.temple_draft["hand"]
@@ -402,6 +425,13 @@ with patch("webbrowser.open") as link:
     app.version_badge.event_generate("<Button-1>")
     app.root.update()
     link.assert_called_once_with("https://github.com/January-Buba/Orb-Price-Vision/releases/tag/v99.0.0")
+app.win.iconify()
+app.win.update()
+app.win.after(250,app.win.quit)
+app.win.mainloop()
+assert app.tray and app.win.state()=="withdrawn"
+app.restore()
+app.win.update()
 app.win.tk.call(app.win.protocol("WM_DELETE_WINDOW"))
 app.root.update()
 assert app.win.state()=="withdrawn" and app.tray

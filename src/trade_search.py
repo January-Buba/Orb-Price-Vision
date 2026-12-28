@@ -51,6 +51,7 @@ class Mod:
     tier:str=""
     affix:str=""
     maximum:bool=False
+    ceiling:float|None=None
 
 
 @lru_cache(maxsize=1)
@@ -170,7 +171,9 @@ def modifiers(item,advanced=False):
             seen.add(key)
             rolls=re.findall(r"(\d+(?:\.\d+)?)\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)",raw)
             maximum=len(rolls)==len(values) and all(float(lo)<=float(v)==float(hi) for v,lo,hi in rolls)
-            result.append(Mod(raw,key,sum(values)/len(values),tier,affix,maximum))
+            ceiling=sum(float(hi) for _,_,hi in rolls)/len(rolls) if len(rolls)==len(values) and all(
+                float(lo)<=float(v)<=float(hi)<=1e7 for v,lo,hi in rolls) else None
+            result.append(Mod(raw,key,sum(values)/len(values),tier,affix,maximum,ceiling))
         if len(result)>=24:
             break
     return result
