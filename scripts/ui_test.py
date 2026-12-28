@@ -58,6 +58,31 @@ app.win.update()
 assert [c[2]["text"] for c in app.exchange_cards]==["0,05","1","15"]
 app.exchange_cards[0][0].event_generate("<Button-1>")
 assert [c[2]["text"] for c in app.exchange_cards]==["1","20","300"]
+app.quantity.set("2,5")
+assert [c[2]["text"] for c in app.exchange_cards]==["2,5","50","750"]
+app.quantity.set("bad")
+assert all(c[2]["text"]=="—" for c in app.exchange_cards)
+app.quantity.set("1")
+app.open_commands()
+app.command_entry.insert(0,"храм")
+app.win.update()
+assert app.command_list.size()==1
+app.command_entry.focus_force()
+app.win.update()
+app.command_entry.event_generate("<Return>")
+app.win.update()
+assert app.page==9 and app.last_tool==1 and not app.commands
+app.render(6)
+app.panel_settings()
+for zoom in (70,150,100):
+    app.zoom.set(zoom)
+    app.opacity_controls["army"].set(75)
+    app.pin_controls["army"].set(True)
+    app.apply_panels.invoke()
+    app.win.update()
+    assert app.cfg["ui_scale"]==zoom and app.apply_panels.winfo_ismapped()
+    assert app.cfg["panel_alpha"]["army"]==75 and "army" in app.cfg["pinned"]
+app.render(0)
 app.render(1)
 for query in ("хаос","chaos"):
     app.query.set(query)
@@ -142,8 +167,15 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
          patch.object(user,"GetAsyncKeyState",return_value=0),patch.object(user,"GetOpenClipboardWindow",return_value=0), \
          patch.object(user,"IsClipboardFormatAvailable",return_value=1),patch.object(keyboard,"send") as send:
         app._action_handlers()["hotkey_price_check"](11)
-        app.root.after(650,app.root.quit)
+        def await_price():
+            if lookup.called and not app._trade_view.pending:
+                app.root.quit()
+            else:
+                app.root.after(40,await_price)
+        timeout=app.root.after(4000,app.root.quit)
+        app.root.after(40,await_price)
         app.root.mainloop()
+        app.root.after_cancel(timeout)
         send.assert_called_once_with([29,46])
     view=app._trade_view
     assert lookup.call_count==1 and lookup.call_args.args[2]=={"explicit.stat_3299347043":90}
@@ -160,6 +192,8 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
                     app.root.update()
                     return
         raise AssertionError(text)
+    click(view.t("Анализ","Analyze"))
+    click(view.t("‹ Рынок","‹ Market"))
     click(view.t("История","History"))
     click(view.t("24 ч","24h"))
     assert any(isinstance(w,tk.Canvas) for w in view.parent.winfo_children())

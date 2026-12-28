@@ -25,17 +25,7 @@ from price_sources import EXCHANGE_CATEGORIES, UNIQUE_CATEGORIES
 import theme
 
 
-def symbol(parent,code,size,color):
-    """Render Windows line icons separately from translated button text."""
-    from PIL import ImageDraw,ImageFont
-    side=round(size*parent.winfo_fpixels("1i")/96)
-    try:
-        font=ImageFont.truetype(str(Path(os.environ["WINDIR"])/"Fonts"/"segmdl2.ttf"),side*3)
-    except (OSError,KeyError):
-        return ""
-    art=Image.new("RGBA",(side*4,side*4))
-    ImageDraw.Draw(art).text((side*2,side*2),chr(code),font=font,fill=color,anchor="mm")
-    return ImageTk.PhotoImage(art.resize((side,side),Image.Resampling.LANCZOS),master=parent)
+from orbit_icons import glyph as symbol
 
 
 def orbital_art(image,size):
@@ -50,6 +40,22 @@ def orbital_art(image,size):
     d=round(.76*s)
     disc.alpha_composite(image.convert("RGBA").resize((d,d),Image.Resampling.LANCZOS),((s-d)//2,)*2)
     return ImageTk.PhotoImage(disc.resize((size,size),Image.Resampling.LANCZOS))
+
+
+def round_panel(panel,radius=12):
+    """Antialiased corner caps keep the native controls and keyboard focus."""
+    outer=panel.master["bg"]
+    border=panel["highlightbackground"] if int(panel["highlightthickness"]) else panel["bg"]
+    size=max(5,round(radius*panel.winfo_fpixels("1i")/96))
+    side=size*3
+    art=Image.new("RGB",(side,side),outer)
+    pen=ImageDraw.Draw(art)
+    pen.ellipse((0,0,2*side,2*side),fill=panel["bg"],outline=border,width=3)
+    for i,(x,y,anchor) in enumerate(((0,0,"nw"),(0,1,"sw"),(1,1,"se"),(1,0,"ne"))):
+        image=ImageTk.PhotoImage(art.rotate(90*i).resize((size,size),Image.Resampling.LANCZOS),master=panel)
+        cap=tk.Label(panel,image=image,borderwidth=0,highlightthickness=0,padx=0,pady=0)
+        cap.image=image
+        cap.place(relx=x,rely=y,anchor=anchor,bordermode="outside")
 
 
 def row(parent, color=None, **layout):
@@ -87,12 +93,14 @@ class Dashboard:
     def init_ui(self):
         self.win = win = tk.Toplevel(self.root, bg=theme.BG)
         win.title("Orb Price Vision")
+        win.bind("<Control-KeyPress>",lambda e:self.open_commands() if e.keycode==75 else None)
+        win.bind("<Button-1>",self.dismiss_commands,add="+")
         win.iconbitmap(str(self.icon))
         win.protocol("WM_DELETE_WINDOW", self.to_tray)
         scale = win.winfo_fpixels("1i")/96
-        width, height = min(int(1140*scale),win.winfo_screenwidth()-40),min(int(754*scale),win.winfo_screenheight()-90)
+        width, height = min(int(1140*scale),win.winfo_screenwidth()-40),min(max(640,int(754*scale)),win.winfo_screenheight()-90)
         win.geometry(f"{width}x{height}")
-        win.minsize(min(width,780),min(height,int(600*scale)))   # the whole menu stays visible
+        win.minsize(min(width,round(820*scale)),min(height,max(620,int(600*scale))))   # the whole menu stays visible
         self.scale=scale
         self.style_widgets()
         self.session = game_log.Session()
@@ -162,6 +170,89 @@ class Dashboard:
         self.appraisal.render()
 
 
+    def open_tool(self,index):
+        self.last_tool=index
+        self.render(9)
+
+    def dismiss_commands(self,event=None):
+        box=getattr(self,"commands",None)
+        if box is None or (event and str(event.widget).startswith(str(box)+".")):
+            return
+        box.destroy()
+        self.commands=None
+        if not event and self.main is not None:
+            self.main.focus_set()
+        return "break"
+
+    def open_commands(self):
+        if getattr(self,"commands",None) is not None:
+            self.command_entry.focus_set()
+            return "break"
+        t=self.tr
+        box=self.commands=tk.Frame(self.host,bg=theme.PANEL,highlightthickness=1,
+                                   highlightbackground=theme.ACCENT)
+        box.place(relx=.5,y=6,anchor="n",width=min(round(530*self.scale),self.host.winfo_width()-12))
+        top=row(box,padx=14,pady=(10,6))
+        label(top,t("Быстрый переход","Quick navigation"),12,theme.INK,True,side="left")
+        button(top,"Esc",self.dismiss_commands,side="right",padx=0).config(pady=2)
+        query=tk.StringVar(box)
+        self.command_entry=entry=field(row(box,padx=14),query,fill="x",expand=True)
+        actions=[(self.names[i],lambda i=i:self.render(i)) for i in self.pages]
+        def windows():
+            self.render(6)
+            self.panel_settings()
+        actions[1:1]=[(t("Окна, масштаб и HUD","Windows, scale and HUD"),windows),(t("Армия","Army"),lambda:self.open_tool(0)),
+                      (t("Храм Атзири","Atziri’s Temple"),lambda:self.open_tool(1)),
+                      (t("Горячие клавиши","Hotkeys"),self.settings_panel)]
+        choices=self.command_list=tk.Listbox(box,bg=theme.SIDE,fg=theme.INK,height=7,
+                    selectbackground=theme.SELECT,selectforeground=theme.ACCENT,
+                    bd=0,highlightthickness=0,activestyle="none",exportselection=False,
+                    font=("Segoe UI",12),cursor="hand2",takefocus=False)
+        choices.pack(fill="x",padx=14,pady=(10,4))
+        hint=label(box,"",9,theme.SOFT,padx=14,pady=(2,10))
+        matches=[]
+        def select(index):
+            if matches:
+                index%=len(matches)
+                choices.selection_clear(0,"end")
+                choices.selection_set(index)
+                choices.see(index)
+            return "break"
+        def search(*args):
+            matches[:]=[(name,fn) for name,fn in actions if query.get().strip().casefold() in name.casefold()]
+            choices.delete(0,"end")
+            for name,_ in matches:
+                choices.insert("end","  "+name)
+            select(0)
+            hint.config(text=t("↑ ↓  Выбрать     Enter  Открыть","↑ ↓  Select     Enter  Open") if matches
+                        else t("Раздел не найден","No matching section"))
+        def run(event):
+            selected=choices.curselection()
+            if selected:
+                fn=matches[selected[0]][1]
+                self.dismiss_commands()
+                fn()
+            return "break"
+        query.trace_add("write",search)
+        # Keep the Tcl variable alive through the lifetime of the palette.
+        entry.query=query
+        for widget in (entry,choices):
+            widget.bind("<Escape>",lambda e:self.dismiss_commands())
+            widget.bind("<Return>",run)
+            for key,delta in [("<Up>",-1),("<Down>",1)]:
+                widget.bind(key,lambda e,d=delta:select((choices.curselection() or [0])[0]+d))
+        def clicked(event):
+            if matches:
+                index=choices.nearest(event.y)
+                bounds=choices.bbox(index)
+                if bounds and bounds[1]<=event.y<bounds[1]+bounds[3]:
+                    select(index)
+                    return run(event)
+        choices.bind("<ButtonRelease-1>",clicked)
+        search()
+        entry.focus_set()
+        return "break"
+
     def build_shell(self):
         t=self.tr
         for w in self.win.winfo_children():
@@ -170,14 +261,40 @@ class Dashboard:
         self.nav={}
         self.nav_icons={}
         self.main=None
-        side = tk.Frame(self.win,bg=theme.SIDE)
+        # Give small displays a scrollable surface instead of cutting off the last controls.
+        viewport=tk.Canvas(self.win,bg=theme.BG,highlightthickness=0,bd=0)
+        viewport.grid(row=0,column=0,sticky="nsew")
+        self.win.rowconfigure(0,weight=1)
+        self.win.columnconfigure(0,weight=1)
+        v=ttk.Scrollbar(self.win,orient="vertical",command=viewport.yview)
+        h=ttk.Scrollbar(self.win,orient="horizontal",command=viewport.xview)
+        viewport.config(xscrollcommand=h.set,yscrollcommand=v.set)
+        shell=tk.Frame(viewport,bg=theme.BG)
+        surface=viewport.create_window(0,0,anchor="nw",window=shell)
+        def fit(event=None):
+            if event and event.widget!=self.win or not viewport.winfo_exists():return
+            client_width,client_height=self.win.winfo_width(),self.win.winfo_height()
+            width=max(795,round(960*self.scale))
+            height=max(620,round(665*self.scale),side.winfo_reqheight())
+            vertical=client_height<height
+            horizontal=client_width-(v.winfo_reqwidth() if vertical else 0)<width
+            vertical=client_height-(h.winfo_reqheight() if horizontal else 0)<height
+            if vertical:v.grid(row=0,column=1,sticky="ns")
+            else:v.grid_remove()
+            if horizontal:h.grid(row=1,column=0,sticky="ew")
+            else:h.grid_remove()
+            width=max(width,client_width-(v.winfo_reqwidth() if vertical else 0))
+            height=max(height,client_height-(h.winfo_reqheight() if horizontal else 0))
+            viewport.itemconfig(surface,width=width,height=height)
+            viewport.configure(scrollregion=(0,0,width,height))
+        side = tk.Frame(shell,bg=theme.SIDE)
         side.pack(side="left",fill="y")
         logo = row(side,pady=(20,16),padx=20)
         tk.Label(logo,image=self.mark,bg=theme.SIDE).pack(side="left")
         brand=tk.Frame(logo,bg=theme.SIDE)
         brand.pack(side="left",padx=(10,0))
         label(brand,"Orb Price",14,theme.INK,True)
-        label(brand,"V I S I O N",9,theme.ACCENT,True)
+        label(brand,"V I S I O N",9,theme.VIOLET,True)
         row(side,theme.FIELD,padx=16,pady=(0,12)).config(height=1)
         self.names={10:t("Первый запуск","First steps"),11:t("Ценники","Price labels"),12:t("Обмен","Exchange"),0:t("Обзор","Overview"),1:t("Рынок","Market"),3:t("Настройки","Settings"),
                     4:t("Диагностика","Diagnostics"),5:t("Моды карт","Map mods"),6:t("Тема","Theme"),9:t("Инструменты","Tools"),8:t("Модули","Modules"),7:t("Оценка","Appraisal")}
@@ -185,13 +302,13 @@ class Dashboard:
             if i==6:
                 row(side,theme.FIELD,padx=16,pady=10).config(height=1)
             code=(0xE80F,0xE9D2,0,0xE713,0xE9D9,0xE707,0xE790,0xE721,0xECA5,0xE90F,0xE8A5,0xE8EC,0xE895)[i]
-            self.nav_icons[i]=[symbol(side,code,23,color) for color in (theme.SOFT,theme.ACCENT)]
+            self.nav_icons[i]=[symbol(side,code,20,color) for color in (theme.SOFT,theme.ACCENT)]
             b=button(side,"   "+self.names[i],
                      lambda i=i: self.render(i) if i!=self.page else None,
                      side="top",fill="x",padx=12,pady=2)
             self.nav[i]=b
             b.marker=tk.Frame(b,width=3,bg=theme.ACCENT)
-            b.config(anchor="w",compound="left",pady=3,font=("Segoe UI Semibold",10))
+            b.config(anchor="w",compound="left",pady=4,font=("Segoe UI Semibold",10))
             b.bind("<Enter>",lambda e:e.widget.config(bg=theme.HOVER,fg=theme.INK))
             b.bind("<Leave>",lambda e,i=i:self.highlight(i))
         self.version_color,self.update_color=theme.SOFT,theme.MINT
@@ -199,7 +316,11 @@ class Dashboard:
         updates.badge(self)
         button(side,t("В трей","To tray"),self.to_tray,side="bottom",fill="x",padx=12)
         button(side,t("Горячие клавиши","Hotkeys"),self.settings_panel,side="bottom",fill="x",padx=12,pady=8)
-        self.host=tk.Frame(self.win,bg=theme.BG)
+        if getattr(self,"fit_id",None):
+            self.win.unbind("<Configure>",self.fit_id)
+        self.fit_id=self.win.bind("<Configure>",fit,add="+")
+        viewport.after_idle(fit)
+        self.host=tk.Frame(shell,bg=theme.BG)
         self.host.pack(fill="both",expand=True,padx=26,pady=20)
         self.trade_btn.config(text=t("Торговля","Open Trade"))
         self.close_btn.config(text=self.local(self._close_btn_text()))
@@ -215,6 +336,7 @@ class Dashboard:
                            fg=theme.ACCENT if active else theme.SOFT)
 
     def render(self,page=None):
+        self.dismiss_commands()
         # Keep navigation fixed and raise ready frames without remapping their children.
         key=(self.cfg["lang"],self.cfg["theme"],self.cfg["accent"],self.scale)
         if key!=getattr(self,"shell_key",None):
@@ -241,6 +363,10 @@ class Dashboard:
             self.main=tk.Frame(self.host,bg=theme.BG)
             header=row(self.main,pady=(0,16))
             label(header,self.names[page],22,theme.INK,True,side="left")
+            jump=button(header,self.tr("Поиск   Ctrl+K","Search   Ctrl+K"),self.open_commands,padx=15)
+            jump.icon=symbol(jump,0xE721,15,theme.VIOLET)
+            jump.config(font=("Segoe UI",9),fg=theme.SOFT,pady=4,image=jump.icon,
+                        compound="left",text="   "+jump["text"])
             self.status=label(header,"",10,theme.MINT,side="right",pady=6)
             self.status.config(bg=theme.PANEL,padx=12,pady=6)
             {0:self.home,1:self.market,3:self.settings,4:self.help,5:self.map_mods,6:self.themes,9:self.tools_page,8:self.modules_page,7:self.appraisal_page,10:self.welcome,11:self.labels_page,12:self.deals_page}[page]()
@@ -251,6 +377,13 @@ class Dashboard:
             if not self.main.winfo_manager():
                 self.main.place(x=0,y=0,relwidth=1,relheight=1)
             self.main.lift()
+            if old is not None and previous!=page and self.cfg.get("motion",True):
+                frame=self.main
+                def glide(step=0):
+                    if self.main is frame and frame.winfo_exists():
+                        frame.place_configure(y=round(10*(1-step/7)**3))
+                        if step<7:frame.after(14,glide,step+1)
+                glide()
             if old is not None:
                 self.main.focus_set()
                 if previous not in self.cached or self.cached[previous][0] is not old:
@@ -325,7 +458,10 @@ class Dashboard:
         values=(1,rates.get("chaos"),rates.get("exalted"))
         if not values[self.base_currency]:
             self.base_currency=0
-        snapshot=(values,self.base_currency)
+        raw=self.quantity.get().strip().replace(",",".")
+        quantity=float(raw) if raw.isascii() and raw.replace(".","",1).isdigit() and len(raw)<=9 else 0
+        self.quantity_field.config(highlightbackground=theme.FIELD if quantity else theme.ACCENT)
+        snapshot=(values,self.base_currency,quantity)
         pause=self.tr("Пауза","Pause") if self.session.paused is None else self.tr("Продолжить","Resume")
         if self.pause_button["text"]!=pause:
             self.pause_button.config(text=pause)
@@ -334,7 +470,7 @@ class Dashboard:
         self.exchange_snapshot=snapshot
         for i,(card,icon,amount,caption) in enumerate(self.exchange_cards):
             active=i==self.base_currency
-            value=values[i]/values[self.base_currency] if values[i] else None
+            value=quantity*values[i]/values[self.base_currency] if quantity and values[i] else None
             number=f"{value:.5g}" if value else "—"
             bg=theme.SELECT if active else theme.SIDE
             card.config(bg=bg,highlightbackground=theme.ACCENT if active else theme.FIELD)
@@ -350,8 +486,15 @@ class Dashboard:
         banner = row(m,theme.PANEL)
         banner.config(highlightthickness=1,highlightbackground=theme.FIELD)
         info = row(banner,padx=16,pady=(12,0))
-        label(info,t("Курс обмена","Exchange rates"),12,theme.INK,True,side="left")
-        label(info,t("Выберите базовую сферу","Select a base orb"),9,theme.SOFT,side="left",padx=12,pady=4)
+        label(info,t("Конвертер","Converter"),12,theme.INK,True,side="left",padx=(0,12))
+        self.quantity=tk.StringVar(info,"1")
+        self.quantity_field=field(info,self.quantity,8)
+        self.quantity_field.config(justify="center")
+        self.quantity_field.bind("<Escape>",lambda e:self.quantity.set("1"))
+        self.quantity_field.bind("<FocusIn>",lambda e:e.widget.select_range(0,"end"))
+        for value in (1,10,100):
+            button(info,str(value),lambda v=value:self.quantity.set(str(v)),padx=(5,0)).config(padx=8,pady=4)
+        self.quantity.trace_add("write",lambda *_:self.refresh_home())
         self.age_label=label(info,"",9,theme.SOFT,side="right",pady=4)
         exchange=row(banner,padx=16,pady=(10,14))
         self.base_currency=getattr(self,"base_currency",0)
@@ -403,13 +546,13 @@ class Dashboard:
         button(actions,t("Предмет из буфера","Price clipboard"),self.clip_action)
         button(actions,t("Обмен","Exchange"),self.exchange_panel)
         button(actions,t("Торговля  ↗","Trade  ↗"),self._open_trade)
-        strip = row(m,pady=16)
+        strip = row(m,pady=12)
         self.stat_values=[]
         for i,name in enumerate((t("Сессия","Session"),t("Карта","Map"))):
             card = tk.Frame(strip,bg=theme.PANEL,highlightthickness=1,highlightbackground=theme.FIELD)
             card.grid(row=0,column=i,sticky="ew",padx=(0,9 if i==0 else 0))
             strip.columnconfigure(i,weight=1,uniform="stats")
-            card.icon=symbol(card,(0xE823,0xE81E)[i],38,theme.MINT if not i else theme.ACCENT)
+            card.icon=symbol(card,(0xE823,0xE81E)[i],38,theme.VIOLET if not i else theme.ACCENT)
             tk.Label(card,image=card.icon,bg=theme.PANEL,padx=4,pady=4).pack(side="left",padx=(16,2))
             if i==0:
                 def pause():
@@ -418,34 +561,46 @@ class Dashboard:
                 self.pause_button=button(card,"",pause,side="right",padx=10)
             label(card,name,10,theme.SOFT,padx=14,pady=(11,2))
             self.stat_values.append(label(card,"",16,theme.INK,True,padx=14,pady=(0,12)))
+        round_panel(banner)
+        for panel in strip.winfo_children():round_panel(panel)
         self.refresh_home()
         game_header=row(m,pady=(0,5))
         label(game_header,t("В игре","In game"),14,theme.INK,True,side="left")
-        label(game_header,self.local(display_hotkey(self.hotkeys["hotkey_temple"]))+
-              t("   Храм","   Temple"),11,theme.ACCENT,True,side="right",padx=10)
-        label(game_header,self.local(display_hotkey(self.hotkeys["hotkey_army"]))+
-              t("   Расстановка армии","   Army formation"),11,theme.ACCENT,True,side="right",padx=10)
-        shortcuts=row(m)
+        button(game_header,t("Настроить клавиши","Edit hotkeys"),self.settings_panel,side="right",padx=0).config(pady=3)
+        shortcuts=self.shortcuts=row(m)
         for i,(key,code,info) in enumerate((
             ("price_check",0xE721,t("Оценить предмет","Check hovered item")),
             ("scan",0xE722,t("Оценить по снимку","Scan screen")),
+            ("army",0xE7EE,t("Расстановка армии","Army formation")),
+            ("temple",0xE825,t("Храм Атзири","Atziri’s Temple")),
             ("loot_new_map",0xE8AB,t("Следующая карта","Next map")),
             ("hide",0xE890,t("Скрыть метки и HUD","Hide labels and HUD")))):
             if not modules.key_works(self.cfg,"hotkey_"+key):
                 continue
             if key=="price_check" and not self.cfg["price_check"]:
                 info=t("Путевой камень","Waystone")
+            i=len(shortcuts.winfo_children())
             col=i%2
             shortcuts.columnconfigure(col,weight=1,uniform="commands")
             tile=tk.Frame(shortcuts,bg=theme.SIDE,cursor="hand2")
             tile.grid(row=i//2,column=col,sticky="ew",padx=(0,9 if not col else 0),pady=4)
             tile.icon=symbol(tile,code,24,theme.ACCENT)
-            tk.Label(tile,image=tile.icon,bg=theme.SIDE).pack(side="left",padx=(14,8),pady=11)
+            tk.Label(tile,image=tile.icon,bg=theme.SIDE).pack(side="left",padx=(12,6),pady=7)
             cap=label(tile,self.local(display_hotkey(self.hotkeys["hotkey_"+key])),10,theme.ACCENT,True,side="right",padx=12)
             cap.config(bg=theme.FIELD,pady=3,padx=9)
-            label(tile,info,11,theme.INK,side="left")
+            label(tile,info,10,theme.INK,side="left")
+            def launch(event,key=key):
+                if key in ("army","temple"):
+                    self.open_tool(int(key=="temple"))
+                else:
+                    self.settings_panel()
+            def hover(color,tile=tile,cap=cap):
+                for part in (tile,*tile.winfo_children()):
+                    if part!=cap:part.config(bg=color)
+            tile.bind("<Enter>",lambda e,fn=hover:fn(theme.HOVER))
+            tile.bind("<Leave>",lambda e,fn=hover:fn(theme.SIDE))
             for part in (tile,*tile.winfo_children()):
-                part.bind("<Button-1>",lambda e:self.settings_panel())
+                part.bind("<Button-1>",launch)
         auto=[t(*names) for key,names in (("live_ritual",("Дары","Favours")),("live_runes",("Экспедиция","Expedition"))) if self.cfg[key]]
         label(m,display_hotkey(self.hotkeys["hotkey_scan"])+" · "+t(" и "," and ").join(auto)+t(" · один кадр"," · one frame") if auto else t("Скан наград отключён","Reward scan disabled"),9,theme.SOFT,pady=10)
 
@@ -754,7 +909,70 @@ class Dashboard:
         label(m,t(f"В игре: {keys('hotkey_scan')} — цены в тайнике, {keys('hotkey_price_check')} — цена предмета под курсором, {keys('hotkey_hide')} — скрыть. Игра должна быть в окне без рамки.",
                   f"In game: {keys('hotkey_scan')} prices the stash, {keys('hotkey_price_check')} the item under the cursor, {keys('hotkey_hide')} hides. Run the game in borderless mode."),10,theme.INK,pady=8).config(wraplength=max(400,self.win.winfo_width()-320))
 
+    def panel_settings(self):
+        for w in self.main.winfo_children()[1:]:
+            w.destroy()
+        t,cfg=self.tr,self.cfg
+        bar=row(self.main,pady=(0,8))
+        button(bar,t("‹ Палитра","‹ Colours"),lambda:self.render(6))
+        label(bar,t("Масштаб","Scale"),11,theme.INK,True,side="left",padx=8)
+        self.zoom=zoom=tk.IntVar(self.win,cfg["ui_scale"])
+        def slider(parent,var,start,end):
+            tk.Scale(parent,from_=start,to=end,resolution=1,variable=var,orient="horizontal",
+                     length=round(170*self.scale),bg=parent["bg"],fg=theme.INK,showvalue=False,
+                     troughcolor=theme.FIELD,activebackground=theme.ACCENT,bd=0,highlightthickness=0,
+                     sliderlength=16).pack(side="left",padx=6)
+            value=label(parent,"",10,theme.ACCENT,True,side="left")
+            value.configure(width=6)
+            def display(*args):value.config(text=f"{var.get()}%")
+            var.trace_add("write",display)
+            display()
+        slider(bar,zoom,70,150)
+        def check(parent,title,on):
+            var=tk.BooleanVar(self.win,on)
+            tk.Checkbutton(parent,text=title,variable=var,fg=theme.INK,bg=parent["bg"],
+                activebackground=parent["bg"],activeforeground=theme.VIOLET,selectcolor=theme.FIELD,
+                font=("Segoe UI",10),bd=0).pack(side="right",padx=6)
+            return var
+        motion=check(bar,t("Переходы","Transitions"),cfg["motion"])
+        head=row(self.main,pady=(0,5))
+        label(head,t("Прозрачность окон","Window opacity"),12,theme.VIOLET,True,side="left")
+        compact=check(head,t("Компактный HUD","Compact HUD"),cfg["compact"])
+        self.opacity_controls=alpha={}
+        self.pin_controls=pins={}
+        for key,(ru,en) in zip(("hud",*preferences.PANELS),[
+                ("Оценка и HUD","Price HUD"),("Приложение","Main window"),("Ценники","Labels"),
+                ("Награды","Rewards"),("Моды карты","Map mods"),("Пороги цен","Price bar"),
+                ("Армия","Army"),("Храм","Temple")]):
+            line=row(self.main,theme.PANEL,pady=2)
+            label(line,t(ru,en),10,theme.INK,True,side="left",padx=12,pady=6).config(width=17)
+            default=round(cfg["opacity"]*100) if key in ("hud","map") else 100
+            alpha[key]=tk.IntVar(self.win,cfg["panel_alpha"].get(key,default))
+            slider(line,alpha[key],40,100)
+            if key!="labels":
+                title=t("Поверх окон","Always on top") if key=="window" else t("Закрепить","Lock")
+                pins[key]=check(line,title,cfg["locked"] if key=="hud" else key in cfg["pinned"])
+        label(self.main,t("Удерживайте Alt для перемещения. Панели армии и храма тяните за левый край.",
+                          "Hold Alt to move panels. Drag army and temple controls by their left grips."),9,theme.SOFT,pady=5)
+        def apply():
+            data=dict(cfg,ui_scale=zoom.get(),motion=motion.get(),compact=compact.get(),
+                opacity=alpha["hud"].get()/100,locked=pins["hud"].get(),
+                panel_alpha={k:v.get() for k,v in alpha.items() if k!="hud"},
+                pinned=[k for k in preferences.PANELS if k in pins and pins[k].get()])
+            if self.configure_app(data):
+                self.style_widgets()
+                sw,sh=self.win.winfo_screenwidth(),self.win.winfo_screenheight()
+                width,height=min(round(1140*self.scale),sw-40),min(max(640,round(754*self.scale)),sh-90)
+                self.win.minsize(min(width,round(820*self.scale)),min(height,max(620,round(600*self.scale))))
+                self.win.geometry(f"{width}x{height}")
+                self.render(6)
+                self.panel_settings()
+        bar=row(self.main)
+        self.apply_panels=button(bar,t("Применить","Apply"),apply,True)
+        button(bar,t("Сбросить позиции","Reset positions"),self.reset_position)
+
     def themes(self):
+        button(row(self.main,pady=(0,10)),self.tr("Окна, масштаб и HUD","Windows, scale and HUD"),self.panel_settings,True)
         t,cfg=self.tr,self.cfg
         label(self.main,t("Меняется сразу: окно, панели и метки в игре. Выбор хранится в профиле.","Changes at once: window, panels and labels in game. The choice is kept in the profile."),9,theme.SOFT,pady=(0,8))
         grid=row(self.main)
@@ -1026,7 +1244,7 @@ class Dashboard:
         self.configure_app({**data,"network":self.cfg["network"]})
 
     def reset_position(self):
-        self.cfg.update(position=[],map_pos=[],ritual_pos=[],bar_pos=[])
+        self.cfg.update(position=[],map_pos=[],ritual_pos=[],bar_pos=[],army_pos=[],temple_pos=[])
         preferences.save(self.cfg)
         if hasattr(self,"live"):
             self.live.pause()
@@ -1065,7 +1283,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","2.2.1   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","2.3.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:

@@ -191,7 +191,22 @@ def controls(app,area,temple_mode):
     app.labels.strategy_bar=win
     win.withdraw()
     win.overrideredirect(True)
-    win.attributes("-topmost",True)
+    panel="temple" if temple_mode else "army"
+    win.attributes("-topmost",True,"-alpha",app.cfg.get("panel_alpha",{}).get(panel,100)/100)
+    if panel not in app.cfg.get("pinned",[]):
+        grip=tk.Label(win,text="⠿",fg=theme.VIOLET,bg=theme.PANEL,cursor="fleur",font=("Segoe UI",15))
+        grip.pack(side="left",padx=4)
+        def start(e):
+            grip.delta=e.x_root-win.winfo_x(),e.y_root-win.winfo_y()
+        def move(e):
+            dx,dy=grip.delta
+            left=max(x,min(e.x_root-dx,x+w-win.winfo_reqwidth()))
+            top=max(y,min(e.y_root-dy,y+h-win.winfo_reqheight()))
+            win.geometry(f"+{left}+{top}")
+            app.cfg[panel+"_pos"]=[(left-x)/w,(top-y)/h]
+        grip.bind("<Button-1>",start)
+        grip.bind("<B1-Motion>",move)
+        grip.bind("<ButtonRelease-1>",lambda e:preferences.save(app.cfg))
     def refresh():
         if game_rect()==area:
             request(app,temple_mode)
@@ -216,6 +231,10 @@ def controls(app,area,temple_mode):
     win.update_idletasks()
     left=x+(w-win.winfo_reqwidth()-18 if temple_mode else 18)
     top=y+round(h*(.30 if temple_mode else .14))
+    if app.cfg.get(panel+"_pos"):
+        fx,fy=app.cfg[panel+"_pos"]
+        left=x+max(0,min(round(fx*w),w-win.winfo_reqwidth()))
+        top=y+max(0,min(round(fy*h),h-win.winfo_reqheight()))
     win.geometry(f"+{left}+{top}")
     desktop.transparent(win,False)
     win.deiconify()

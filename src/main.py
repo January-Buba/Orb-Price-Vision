@@ -55,8 +55,10 @@ class Vision(Dashboard,Overlay):
         self.art=Image.open(self.icon).convert("RGBA")
         self.mark=ImageTk.PhotoImage(self.art.resize((44,44),Image.Resampling.LANCZOS))
         self.tray=None
+        self.system_scale=float(self.root.tk.call("tk","scaling"))
+        self.root.tk.call("tk","scaling",self.system_scale*cfg["ui_scale"]/100)
         self.init_ui()
-        self.win.attributes("-alpha",1.0)
+        self.apply_windows()
         self.knobs=(Knob(self.root,self.panel_rect,self.move_panel,self.keep_panel),Knob(self.root,self.bar_rect,self.move_bar,self.keep_bar))
         if SMOKE:
             self.root.after(750,self.smoke)
@@ -139,7 +141,7 @@ class Vision(Dashboard,Overlay):
         win=self.labels.bar=tk.Toplevel(self.root,bg=theme.BG,padx=6,pady=5,highlightthickness=1,highlightbackground=theme.LINE)
         win.withdraw()
         win.overrideredirect(True)
-        win.attributes("-topmost",True)
+        win.attributes("-topmost",True,"-alpha",self.cfg["panel_alpha"].get("bar",100)/100)
         cfg=self.cfg
         def show():
             for old in win.winfo_children():
@@ -205,12 +207,23 @@ class Vision(Dashboard,Overlay):
 
     def knob_tick(self):
         self.root.after(150,self.knob_tick)
-        for knob in self.knobs:
-            knob.tick(desktop.alt_held())
+        for i,knob in enumerate(self.knobs):
+            knob.tick(desktop.alt_held() and (i==0 or "bar" not in self.cfg["pinned"]))
 
     def clip_action(self):
         if not self._busy:
             self.read_item()
+
+    def apply_windows(self):
+        cfg=self.cfg
+        self.win.attributes("-alpha",cfg["panel_alpha"].get("window",100)/100,
+                            "-topmost","window" in cfg["pinned"])
+        self.root.attributes("-alpha",cfg["opacity"])
+        self.labels.opacity=cfg["panel_alpha"].get("labels",100)/100
+        if self.labels.win:
+            self.labels.win.attributes("-alpha",self.labels.opacity)
+        self.root.tk.call("tk","scaling",self.system_scale*cfg["ui_scale"]/100)
+        self.scale=self.win.winfo_fpixels("1i")/96
 
     def apply_theme(self):
         theme.apply(self.cfg["theme"],self.cfg["accent"])
@@ -259,7 +272,7 @@ class Vision(Dashboard,Overlay):
         self.set_ocr(cfg)
         self.loot=LootTracker(storage.HOME/("loot-"+storage.key(cfg["profile"]+"|"+cfg["league"])+".json"))
         self.apply_hotkeys(sanitize_hotkeys(cfg)[0],save=False)
-        self.root.attributes("-alpha",cfg["opacity"])
+        self.apply_windows()
         self.shell_key=None
         self.render(0)
         if network_changed and hasattr(self,"live"):updates.check(self)
@@ -472,6 +485,7 @@ class Vision(Dashboard,Overlay):
         tk.Label(win,image=win.photo,bg=theme.BG).pack(padx=14,pady=(0,14))
 
     def to_tray(self):
+        self.dismiss_commands()
         if self.tray is None:
             try:
                 self.tray=desktop.Tray(self.win,self.icon,self.restore,self.exit_app,self.tr)

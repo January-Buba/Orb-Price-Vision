@@ -226,10 +226,12 @@ class LiveView(LabelOverlay):
     def render(self,app,area,result):
         _,ox,oy,w,h=area
         kind,grid,slots,rates=result
+        self.opacity=app.cfg.get("panel_alpha",{}).get("rewards",100)/100
+        if self.win:self.win.attributes("-alpha",self.opacity)
         self.table=None
         if grid:
             slots=price_floor.over(slots,app.cfg["ritual_floor"],rates)
-        scale=max(.7,min(1.6,h/1440))
+        scale=max(.7,min(1.6,h/1440))*app.cfg.get("ui_scale",100)/100
         glyphs=[]
         if app.cfg["stash_labels"]:
             if grid or kind=="expedition":
@@ -249,7 +251,7 @@ class LiveView(LabelOverlay):
             return
         c=self.canvas
         x,y,dx,dy=grid
-        width=round(462*scale)
+        width=min(w-24,round(462*scale))
         left=round(min(w-width-12,x+13.3*dx))
         top=max(8,round(y-3.3*dy))
         rows=rewards(slots,grid)
@@ -275,7 +277,8 @@ class LiveView(LabelOverlay):
                 font=("Segoe UI",-min(row_h-4,round(15*scale)),"bold" if bold else "normal"))
         box(left-5,top-5,right+5,bottom+5,theme.BG)
         box(left,top,right,top+row_h,theme.SELECT)
-        box(left,top,right,top+2,theme.ACCENT)
+        box(left,top,(left+right)/2,top+2,theme.ACCENT)
+        box((left+right)/2,top,right,top+2,theme.VIOLET)
         text(left+14*scale,top+row_h/2,title,bold=True)
         text(right-14*scale,top+row_h/2,app.tr("Цена ↓","Price ↓"),"e",theme.ACCENT,True)
         box(left,bottom-row_h,right,bottom,theme.SELECT)
@@ -483,4 +486,4 @@ class LiveScan:
                     app.labels.hide()
                     self.view.render(app,area,result)
                     self.shown=result
-        self.knob.tick(desktop.alt_held())
+        self.knob.tick(desktop.alt_held() and "rewards" not in self.app.cfg.get("pinned",[]))

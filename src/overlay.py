@@ -1120,7 +1120,7 @@ class LabelOverlay:
             return
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
-        win.attributes("-topmost", True)
+        win.attributes("-topmost", True,"-alpha",getattr(self,"opacity",1.0))
         ox, oy, ow, oh = getattr(self,'live_geometry',None) or capture_origin()
         win.geometry(f"{ow or win.winfo_screenwidth()}x"
                      f"{oh or win.winfo_screenheight()}+{ox}+{oy}")

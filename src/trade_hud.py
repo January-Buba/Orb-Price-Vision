@@ -7,6 +7,7 @@ import tkinter as tk
 from queue import SimpleQueue
 import theme
 import market_history
+import rare_advisor
 import trade_search as trade
 from guest_trade import market,Unavailable,message
 from orb_prices import game_text,price_text
@@ -66,7 +67,7 @@ class TradeHUD:
         self.retry_at=0
         self.options={}
         self.overrides={}
-        self.scale=min(1.6,max(.85,app.root.winfo_fpixels("1i")/96))
+        self.scale=min(2.5,max(.7,app.root.winfo_fpixels("1i")/96))
         self.width=round(510*self.scale)
         height=app.root.winfo_screenheight()/self.scale
         self.stat_count=6 if height>=1150 else 4 if height>=940 else 3 if height>=820 else 2
@@ -82,7 +83,7 @@ class TradeHUD:
 
     def row(self,bg=None):
         frame=tk.Frame(self.parent,bg=bg or theme.SIDE)
-        frame.pack(fill="x",pady=2)
+        frame.pack(fill="x",pady=1 if self.app.cfg["compact"] else 2)
         return frame
 
     def label(self,parent,text,color=None,bold=False,**layout):
@@ -95,7 +96,7 @@ class TradeHUD:
         w=tk.Button(parent,text=text,command=fn,bg=theme.ACCENT if active else theme.FIELD,
             fg=theme.BG if active else theme.INK,font=("Segoe UI Semibold",self.size-1),
             cursor="hand2",bd=0,relief="flat",activebackground=theme.GLOW,
-            activeforeground=theme.BG,padx=9,pady=5,takefocus=False)
+            activeforeground=theme.BG,padx=6 if self.app.cfg["compact"] else 9,pady=2 if self.app.cfg["compact"] else 5,takefocus=False)
         w.pack(side=side,padx=2,**kw)
         return w
 
@@ -282,6 +283,8 @@ class TradeHUD:
         bar=self.row()
         self.button(bar,t("Условия","Options"),self.settings)
         self.button(bar,t("Сайт ↗","Site ↗"),self.open_site)
+        if self.item.rarity=="Rare":
+            self.button(bar,t("Анализ","Analyze"),self.rare_analysis)
         if self.history_key:
             self.button(bar,t("История","History"),self.history)
         self.button(bar,t("Найти цены","Find prices"),self.start,True,side="right")
@@ -335,6 +338,56 @@ class TradeHUD:
         if self.item.rarity=="Gem":
             self.label(self.row(),t("Качество","Quality")+f" ≥ {self.item.quality or 0}%   ·   "+
                        t("Гнёзда","Sockets")+f" ≥ {trade.sockets(self.item)}",theme.SOFT,side="left")
+
+    def rare_analysis(self,offset=0):
+        self.clear()
+        t=self.t
+        bar=self.row()
+        self.button(bar,t("‹ Рынок","‹ Market"),self.home)
+        self.label(bar,t("Анализ редкого предмета","Rare item analysis"),theme.VIOLET,True,side="left",padx=8)
+        mods=rare_advisor.drivers(self.item)
+        def note(text,color=theme.SOFT):
+            self.label(self.row(),text,color,padx=6,fill="x").config(wraplength=self.width-24,justify="left")
+        if len(mods)<2 or not trade.base(self.item):
+            note(t("Нужны известная база и хотя бы два распознанных положительных свойства.",
+                   "A known base and at least two positive recognised stats are required."))
+            return
+        note(t("Ключевые свойства по типу вещи","Key stats by item type"),theme.ACCENT)
+        for i,m in enumerate(mods):
+            title=trade.translated_stat(m.line,m.key) if self.ru and m.key.startswith("explicit.") else m.line
+            note(f"{i+1}   {title}",theme.INK if i<2 else theme.SOFT)
+        if not self.batch:
+            note(t("Выполните поиск на вкладке рынка.","Run a market search first."))
+            return
+        if getattr(self,"analysis_batch",None) is not self.batch:
+            self.analogs=rare_advisor.matches(self.item,self.batch)
+            self.analysis_batch=self.batch
+        rows=self.analogs
+        note(t("Сходство от 75% · та же база и состояние осквернения",
+               "75%+ similarity · same base and corruption"),theme.ACCENT)
+        note(t("Похожих лотов","Similar listings")+f"  {len(rows)} / {len(self.batch)}"+
+             t("   ·   Сходство по значениям свойств","   ·   Roll similarity"))
+        advice=rare_advisor.guidance(rows,self.prices.rates if self.prices else {})
+        if advice:
+            band,unit=advice
+            self.results=tk.Frame(self.parent,bg=theme.SIDE)
+            self.results.pack(fill="x")
+            self.valuation(band,lambda v:f"{v:g} {unit}")
+            if getattr(self.batch,"total",len(self.batch))>len(self.batch):
+                note(t("Часть рынка · первые страницы могут занижать цену.",
+                       "Partial sample · early pages can skew low."))
+            unit_name={"ex":t("возв.","ex"),"chaos":t("хаос","chaos"),"div":t("бож.","div")}[unit]
+            note(t("Ориентир для продажи","Suggested ask")+f"   {band.middle:g} {unit_name}   ·   "+
+                 t("Продавцов","Sellers")+f"  {band.used}",theme.MINT)
+        else:
+            note(t("Мало сопоставимых цен. Загрузите ещё лоты или расширьте поиск.",
+                   "Insufficient comparable prices. Load more listings or broaden the query."))
+        for i,(score,count,q) in enumerate(rows[offset:offset+4]):
+            name=f"{score:.0%}    ·    {count}/{len(mods)}    ·    iLvl {q.level or '—'}"
+            self.line(self.parent,name,q.price,i,lambda q=q:self.detail(q,analysis_page=offset))
+        self.pager(len(rows),offset,4,self.rare_analysis)
+        note(t("Учитываются загруженные объявления. Сходство не гарантирует продажу.",
+               "Based on loaded asking prices. Similarity does not guarantee a sale."))
 
     def history(self,days=7,unit=None):
         self.clear()
@@ -442,12 +495,15 @@ class TradeHUD:
         self.page=offset
         self.home()
 
-    def detail(self,q,offset=0):
+    def detail(self,q,offset=0,analysis_page=None):
         from guest_trade import age,activity
         self.clear()
         t=self.t
         bar=self.row()
-        self.button(bar,t("‹ Лоты","‹ Listings"),self.home)
+        if analysis_page is None:
+            self.button(bar,t("‹ Лоты","‹ Listings"),self.home)
+        else:
+            self.button(bar,t("‹ Анализ","‹ Analysis"),lambda:self.rare_analysis(analysis_page))
         self.label(bar,self.app.item_title(q.base)[:32],theme.ACCENT,True,side="left",padx=8)
         status={"online":t("В сети","Online"),"offline":t("Не в сети","Offline"),
                 "afk":t("Отошёл","AFK"),"unknown":"—"}[q.status]
@@ -457,8 +513,9 @@ class TradeHUD:
         other=trade.filters_for(parsed[0][0]) if parsed else []
         theirs={m.key:m.value for m in other if m.key}
         rows=[]
+        keys=self.selected if analysis_page is None else {m.key for m in rare_advisor.drivers(self.item)}
         for m in self.mods:
-            if m.key in self.selected:
+            if m.key in keys:
                 v=theirs.get(m.key)
                 diff=f"{v:g} ({v-m.value:+g})" if v is not None else "—"
                 rows.append((m.line,diff,theme.MINT if v is not None and v>=m.value else theme.SOFT))
@@ -477,7 +534,7 @@ class TradeHUD:
             bar=self.row(theme.PANEL if i%2==0 else theme.SIDE)
             self.label(bar,value,color,True,side="right",padx=6)
             self.label(bar,line,theme.INK,side="left",padx=5).config(wraplength=int(self.width*.73),justify="left")
-        self.pager(len(rows),offset,9,lambda i:self.detail(q,i))
+        self.pager(len(rows),offset,9,lambda i:self.detail(q,i,analysis_page))
     def invalidate(self):
         self.retry_at=0
         self.batch=()

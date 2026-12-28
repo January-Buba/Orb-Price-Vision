@@ -284,7 +284,7 @@ class MapWatch:
             self.hide()
         else:
             self.draw(area,box)
-            self.knob.tick(not self.moving and desktop.alt_held())
+            self.knob.tick(not self.moving and desktop.alt_held() and "map" not in app.cfg.get("pinned",[]))
 
     def draw(self,area,box):
         if self.knob.grip:
@@ -302,7 +302,7 @@ class MapWatch:
         self.win=win=tk.Toplevel(app.root,bg=theme.BG,padx=8,pady=4,highlightthickness=1,highlightbackground=theme.ACCENT if self.moving else theme.LINE)
         win.withdraw()
         win.overrideredirect(True)
-        win.attributes("-topmost",True,"-alpha",cfg["opacity"])
+        win.attributes("-topmost",True,"-alpha",cfg.get("panel_alpha",{}).get("map",cfg["opacity"]*100)/100)
         if self.moving:
             app.draw_movable(win,groups)
             self.knob.hold(win)
