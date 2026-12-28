@@ -191,6 +191,7 @@ def controls(app,area,temple_mode):
     app.labels.strategy_bar=win
     win.withdraw()
     win.overrideredirect(True)
+    win.attributes("-toolwindow",True)
     panel="temple" if temple_mode else "army"
     win.attributes("-topmost",True,"-alpha",app.cfg.get("panel_alpha",{}).get(panel,100)/100)
     if panel not in app.cfg.get("pinned",[]):

@@ -141,6 +141,7 @@ class Vision(Dashboard,Overlay):
         win=self.labels.bar=tk.Toplevel(self.root,bg=theme.BG,padx=6,pady=5,highlightthickness=1,highlightbackground=theme.LINE)
         win.withdraw()
         win.overrideredirect(True)
+        win.attributes("-toolwindow",True)
         win.attributes("-topmost",True,"-alpha",self.cfg["panel_alpha"].get("bar",100)/100)
         cfg=self.cfg
         def show():

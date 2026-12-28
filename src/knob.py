@@ -23,6 +23,7 @@ class Knob:
             self.win=win=tk.Toplevel(self.root,bg=theme.ACCENT)
             win.withdraw()
             win.overrideredirect(True)
+            win.attributes("-toolwindow",True)
             win.attributes("-topmost",True)
             tk.Label(win,text="✥",font=("Segoe UI",13,"bold"),bg=theme.ACCENT,fg=theme.BG,padx=5).pack()
             win.update_idletasks()

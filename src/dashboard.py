@@ -97,6 +97,10 @@ class Dashboard:
         win.bind("<Button-1>",self.dismiss_commands,add="+")
         win.iconbitmap(str(self.icon))
         win.protocol("WM_DELETE_WINDOW", self.to_tray)
+        def minimize(event):
+            if event.widget==win and win.state()=="iconic":
+                win.after_idle(lambda:self.to_tray() if win.state()=="iconic" else None)
+        win.bind("<Unmap>",minimize,add="+")
         scale = win.winfo_fpixels("1i")/96
         width, height = min(int(1140*scale),win.winfo_screenwidth()-40),min(max(640,int(754*scale)),win.winfo_screenheight()-90)
         win.geometry(f"{width}x{height}")

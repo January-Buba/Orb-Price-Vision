@@ -302,6 +302,7 @@ class MapWatch:
         self.win=win=tk.Toplevel(app.root,bg=theme.BG,padx=8,pady=4,highlightthickness=1,highlightbackground=theme.ACCENT if self.moving else theme.LINE)
         win.withdraw()
         win.overrideredirect(True)
+        win.attributes("-toolwindow",True)
         win.attributes("-topmost",True,"-alpha",cfg.get("panel_alpha",{}).get("map",cfg["opacity"]*100)/100)
         if self.moving:
             app.draw_movable(win,groups)
@@ -349,6 +350,7 @@ def choose_area(app,img,origin,done):
     """Frozen game picture; the player drags a frame around the list. done(area or None)."""
     win=tk.Toplevel(app.root,bg=theme.BG,cursor="crosshair")
     win.overrideredirect(True)
+    win.attributes("-toolwindow",True)
     win.attributes("-topmost",True)
     win.geometry(f"{img.width}x{img.height}+{origin[0]}+{origin[1]}")
     canvas=tk.Canvas(win,highlightthickness=0,bg=theme.BG)

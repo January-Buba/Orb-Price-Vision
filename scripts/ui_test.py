@@ -180,6 +180,8 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     view=app._trade_view
     assert lookup.call_count==1 and lookup.call_args.args[2]=={"explicit.stat_3299347043":90}
     assert not browser.called and not app.win.winfo_ismapped() and not app.trade_btn.winfo_ismapped()
+    hud_style=main.desktop.u.GetWindowLongW(main.desktop.u.GetParent(app.root.winfo_id()),-20)
+    assert hud_style & 0x80 and not hud_style & 0x40000
     assert len(view.results.winfo_children())==3
     band=view.results.winfo_children()[0]
     assert isinstance(band,tk.Canvas)
@@ -397,6 +399,7 @@ with patch("webbrowser.open") as link:
 app.win.tk.call(app.win.protocol("WM_DELETE_WINDOW"))
 app.root.update()
 assert app.win.state()=="withdrawn" and app.tray
+assert not main.desktop.u.IsWindowVisible(main.desktop.u.GetParent(app.win.winfo_id()))
 with patch.object(main.desktop.u,"TrackPopupMenu",return_value=1):
     app.tray.menu()
 app.root.update()

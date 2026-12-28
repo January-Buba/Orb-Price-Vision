@@ -118,7 +118,7 @@ def place(win, saved):
 
 def transparent(win, enabled):
     handle = u.GetParent(win.winfo_id())
-    style = u.GetWindowLongW(handle, -20) | 0x08000000  # WS_EX_NOACTIVATE
+    style = (u.GetWindowLongW(handle, -20) & ~0x40000) | 0x08000080  # NOACTIVATE + TOOLWINDOW, no APPWINDOW
     u.SetWindowLongW(handle, -20, (style | 0x80020) if enabled else (style & ~0x20))
 
 class Tray:

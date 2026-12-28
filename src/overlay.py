@@ -1120,6 +1120,7 @@ class LabelOverlay:
             return
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
+        win.attributes("-toolwindow",True)
         win.attributes("-topmost", True,"-alpha",getattr(self,"opacity",1.0))
         ox, oy, ow, oh = getattr(self,'live_geometry',None) or capture_origin()
         win.geometry(f"{ow or win.winfo_screenwidth()}x"
@@ -1168,7 +1169,7 @@ class LabelOverlay:
             style = user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
             user32.SetWindowLongPtrW(
                 hwnd, GWL_EXSTYLE,
-                style | WS_EX_LAYERED | WS_EX_TRANSPARENT
+                (style & ~0x40000) | 0x80 | WS_EX_LAYERED | WS_EX_TRANSPARENT
                 | WS_EX_NOACTIVATE)
             # Force topmost in the Win32 z-order too (tk -topmost alone
             # can lose to a borderless-fullscreen game).
@@ -1567,6 +1568,7 @@ class Overlay:
         self.root = tk.Tk()
         self.root.title("Orb Price Vision")
         self.root.overrideredirect(True)          # borderless
+        self.root.attributes("-toolwindow",True)
         self.root.attributes("-topmost", True)    # over Windowed Fullscreen
         try:
             self.root.attributes("-alpha", float(cfg.get("opacity", 0.92)))
