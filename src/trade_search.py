@@ -5,7 +5,7 @@ import json
 import math
 import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass,field
 from functools import lru_cache
 from urllib.parse import quote
 
@@ -452,6 +452,8 @@ class MarketRange:
     quick:float
     patient:float
     excluded:int
+    minimum:float|None=field(default=None,compare=False)
+    average:float|None=field(default=None,compare=False)
 
     @property
     def actionable(self):
@@ -475,7 +477,9 @@ def market_range(offers,rates,units):
     if not best:
         return None
     import strategy
-    return MarketRange(*strategy.execute("range",dict(values=list(best.values()),anonymous=anonymous)))
+    values=list(best.values())
+    return MarketRange(*strategy.execute("range",dict(values=values,anonymous=anonymous)),
+                       minimum=min(values),average=sum(values)/len(values))
 
 
 def listing_price(price,currency):

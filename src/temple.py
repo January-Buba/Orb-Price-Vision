@@ -36,7 +36,7 @@ def name(t,k):
     return t(NAMES.get(k,k),EN.get(k,k.title()))
 
 
-GOALS=("rush","farm","money")
+GOALS=("rush","farm","money","snake")
 TIERS=("","I","II","III","IV")
 BONUSES=("Размер групп","Сила редких","Гуманоиды","Редкость сундуков","Конструкты","Опыт","Сила уникальных","Редкие монстры","Магические монстры","Редкость","Моды редких","Редкие сундуки")
 EN_BONUSES=("Pack size","Rare power","Humanoids","Chest rarity","Constructs","Experience","Unique power","Rares","Magic","Rarity","Rare mods","Rare chests")
@@ -45,11 +45,11 @@ DEVICES=("Crystallised Corruption","Core Destabiliser","Architect's Orb","Vaal C
 
 
 def title(t,goal):
-    return t(("Босс-раш","Свободный фарм","Ценные комнаты"),("Boss rush","Free farming","Valuable rooms"))[GOALS.index(goal)]
+    return t(("Босс-раш","Свободный фарм","Ценные комнаты","Змейка"),("Boss rush","Free farming","Valuable rooms","Snake"))[GOALS.index(goal)]
 
 
 def next_goal(k):
-    return GOALS[(GOALS.index(k)+1)%3]
+    return GOALS[(GOALS.index(k)+1)%len(GOALS)]
 
 
 def configure(app,s):
@@ -60,6 +60,7 @@ def configure(app,s):
 
 def objective(t,s,r):
     goal=s.get("goal","rush")
+    if goal=="snake":return t("Змейка · цепочка без развилок","Snake · single chain")
     if goal=="farm":return t("Улучшения комнат и бонусы Храма","Room upgrades and Temple bonuses")
     if goal=="money":
         n=len(s.get("prices",{}))
@@ -95,6 +96,7 @@ def next_preview(s,result):
 
 
 def reason(t,step,goal):
+    if goal=="snake":return t("Продлевает цепочку без развилки","Extends the chain without a fork")
     if goal=="rush":
         for aim in step.get("progress",[]):
             if aim["before"]>aim["after"]:
@@ -234,7 +236,9 @@ def draw(app,area,s,result):
         size=round((86 if step["k"]=="path" else 43)*scale)
         symbol(c,px*w,py*h,step["k"],size,card.get("exits",15))
         tag(px*w-29*scale,py*h-24*scale,str(j),theme.MINT)
-    if s["unclear"] or s["unsure"] or not result["steps"]:
+    if s.get("goal")=="snake" and not result["steps"] and not s["unclear"] and not s["unsure"]:
+        tag(left,100*scale,app.tr("Нет продолжения без развилки","No extension without a fork"),theme.SOFT,"w")
+    elif s["unclear"] or s["unsure"] or not result["steps"]:
         tag(left,338*scale,app.tr("Проверьте карты в «Инструментах»","Check cards in Tools"),theme.SOFT,"w")
 
 
@@ -298,7 +302,8 @@ def page(tools):
     def step_of(n):
         return next(((j,step)for j,step in enumerate(current["steps"],1) if step["n"]==n),(None,None))
     def options():
-        return [] if editing or selected is None else current["choices"][selected]
+        if editing or selected is None:return []
+        return [o for o in current["choices"][selected] if s["goal"]!="snake" or o["score"]>=0]
     def paint(*args):
         if not current:return
         c.delete("all")
@@ -385,7 +390,11 @@ def page(tools):
             opts=options()
             choice=next((x for x in opts if x["i"]==i),opts[0] if opts else None)
             caption.config(text=name(t,card["k"])+("  ·  "+TIERS[choice["tier"]] if choice else ""))
-            if not opts:
+            if card["k"]=="generator":
+                line(t("Динамо-машине нужен выход коридора в сторону клетки.","A corridor exit must face the Dynamo cell."))
+            if not opts and s["goal"]=="snake":
+                line(t("Нет хода без развилки. Сохраните карту или смените режим.","No extension without a fork. Keep the card or switch modes."))
+            elif not opts:
                 line(t("Сейчас нет допустимых клеток. Сначала сделайте предыдущие ходы.","No valid cells yet. Play earlier steps first."))
             else:
                 line(t("Лучшее сейчас","Best now")+"  ·  "+cell(opts[0]["i"])+
@@ -489,7 +498,7 @@ def page(tools):
         if i is None or i==76:return
         if not editing:
             if e.num==3:undo();return
-            if selected is None or i not in current["valid"][selected]:
+            if selected is None or not any(o["i"]==i for o in options()):
                 note.config(text=t("Эта клетка недоступна","Unavailable cell"))
                 return
             remember()

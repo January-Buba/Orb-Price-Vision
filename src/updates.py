@@ -9,7 +9,7 @@ import threading
 from queue import SimpleQueue
 import webbrowser
 
-VERSION="2.9.1"
+VERSION="2.9.2"
 REPO="January-Buba/Orb-Price-Vision"
 
 def newer(data):

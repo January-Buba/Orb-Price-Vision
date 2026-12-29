@@ -48,3 +48,23 @@ def test_simulation():
     result=strategy.battle([side,side[::-1]])
     assert sorted(result["order"])==list(range(8))
     assert 0<=result["win"]<=1 and result["played"]>=160
+
+
+def test_dynamo_needs_facing_corridor():
+    state=temple.empty()
+    for i in [67,58,49]:
+        state["board"][i]="path"
+    state["hand"]=[{"k":"generator"}]
+    state["exits"]["49"]=6
+    assert 48 not in strategy.route(state)["valid"][0]
+    state["exits"]["49"]=14
+    assert 48 in strategy.route(state)["valid"][0]
+
+
+def test_snake_turns_at_edge():
+    state=temple.empty()
+    state.update(goal="snake",hand=[{"k":"path"}]*6)
+    result=strategy.route(state)
+    assert [s["i"] for s in result["steps"]]==[75,74,73,72,63,54]
+    assert temple.next_goal("money")=="snake"
+    assert temple.next_goal("snake")=="rush"

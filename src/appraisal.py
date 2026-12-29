@@ -181,11 +181,9 @@ class Appraisal:
         band=trade.market_range(included,self.rates(),self.app.units())
         if band:
             fmt=lambda v:self.app.local(format_price(v,self.rates()))
-            summary+=t("    Медиана ","    Median ")+fmt(band.middle)
-            if band.actionable:
-                summary+=t("    Быстро ","    Quick ")+fmt(band.quick)+t("    Выше рынка ","    Higher ask ")+fmt(band.patient)
-            elif band.used>1:
-                summary+="    "+fmt(band.low)+" – "+fmt(band.high)
+            summary+=t("    Мин. ","    Min. ")+fmt(band.minimum)
+            summary+=t("    Средняя ","    Mean ")+fmt(band.average)
+            summary+=t("    Оценка ","    Estimate ")+fmt(band.middle)
             level=[t("очень низкая","very low"),t("низкая","low"),t("средняя","medium")][band.confidence]
             summary+=t("    Учтено ","    Used ")+str(band.used)+t("   •   Уверенность ","   •   Confidence ")+level
         elif included:

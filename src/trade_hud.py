@@ -200,36 +200,56 @@ class TradeHUD:
         c.pack(fill="x",pady=(0,3))
         c.create_rectangle(px(170),0,px(340),px(64),fill=theme.SELECT,outline="")
         c.create_line(px(170),1,px(340),1,fill=theme.ACCENT,width=2)
-        if band.low==band.high:
-            # The first page is sorted cheapest first and may omit most of the market.
-            partial=getattr(self.batch,"total",len(self.batch))>len(self.batch)
-            confidence=t(("Низкая","Средняя","Высокая"),("Low","Medium","High"))[band.confidence] if not partial else t("Частичная","Partial")
-            for x,label,value in ((85,t("Учтено лотов","Offers used"),str(band.used)),
-                                  (425,(t("Выборка","Sample") if partial else t("Уверенность","Confidence")),confidence)):
-                c.create_text(px(x),px(16),text=label,font=("Segoe UI",self.size-2),fill=theme.SOFT)
-                c.create_text(px(x),px(42),text=value,font=("Segoe UI Semibold",self.size),fill=theme.INK)
-        if band.actionable:
-            columns=((t("Быстрая продажа","Quick sale"),band.quick),
-                     (t("Рынок · медиана","Market · median"),band.middle),
-                     (t("Выше рынка","Higher ask"),band.patient))
-        else:
-            columns=((t("Минимум","Low"),band.low),(t("Медиана","Median"),band.middle),
-                     (t("Максимум","High"),band.high))
+        columns=((t("Минимум","Minimum"),band.minimum),
+                 (t("Оценка · медиана","Estimate · median"),band.middle),
+                 (t("Средняя","Average"),band.average))
         for i,(label,value) in enumerate(columns):
-            if band.low==band.high:
-                if i!=1:
-                    continue
-                label=t("Цена лотов","Listing price")
             x=px(85+170*i)
             color=(theme.MINT,theme.ACCENT,"#c0abff")[i] if band.actionable else (theme.ACCENT if i==1 else theme.SOFT)
             c.create_text(x,px(16),text=label,font=("Segoe UI",self.size-2),fill=color)
             for size in range(self.size+(2 if i==1 else 0),6,-1):
-                group=price_text(c,x,px(42),text=game_text(self.app,show(value)),
+                group=price_text(c,x,px(42),text=game_text(self.app,show(value)) if value is not None else "—",
                     font=("Segoe UI",size,"bold"),anchor="center",fill=color if band.actionable else theme.INK)
                 left,_,right,_=c.bbox(group)
                 if right-left<=px(160) or size==7:
                     break
                 c.delete(group)
+
+    def fallback(self):
+        if self.batch:
+            if self.cached and self.notice:self.label(self.results,self.t("Предыдущая выборка","Previous sample"),theme.SOFT,padx=6)
+            return
+        if self.pending:return
+        t=self.t
+        key=self.history_key
+        if not key:
+            minimums,maximums={},{}
+            for m in self.mods:
+                if m.key in self.selected:
+                    lo,hi=self.bounds(m)
+                    if lo is not None:minimums[m.key]=lo
+                    if hi is not None:maximums[m.key]=hi
+            options=dict(self.options)
+            if maximums:options["maximums"]=maximums
+            try:
+                key=market_history.series(self.league,trade.search_query(self.item,minimums,self.exact,**options))
+            except ValueError:
+                return
+        saved=market_history.latest(key)
+        for unit,stamp,median,count,*extra in saved:
+            date=time.strftime("%d.%m %H:%M",time.localtime(stamp))
+            self.label(self.results,t("История · те же фильтры","History · same filters")+f"  {date}  ·  {count}",theme.SOFT,padx=6)
+            band=trade.MarketRange(median,median,median,count,0,median,median,0,*extra)
+            self.valuation(band,lambda v:f"{v:.4g} {unit}")
+        if saved:return
+        if self.prices and self.item.rarity in ("Unique","Gem","Currency"):
+            price=self.prices.lookup(self.item.market_name)
+            if price:
+                self.label(self.results,t("Оценка · кеш poe.ninja  ","Estimate · poe.ninja cache  ")+
+                           self.app.local(format_price(price,self.prices.rates)),theme.ACCENT,True,padx=6)
+                return
+        self.label(self.results,t("Нет данных для оценки · нет сохранённых цен по этим фильтрам",
+                                  "No estimate · no saved prices for these filters"),theme.SOFT,padx=6)
 
     def trend(self):
         name=self.item.market_name
@@ -364,6 +384,7 @@ class TradeHUD:
         if self.mini:
             self.results=self.row()
             if self.notice:self.label(self.results,self.notice,theme.SOFT,padx=5)
+            self.fallback()
             for band,show in price_bands(self.batch,self.prices.rates if self.prices else {}):
                 self.valuation(band,show)
             if not self.pending:self.button(self.row(),t("Найти цены","Find prices"),self.start,True)
@@ -379,7 +400,7 @@ class TradeHUD:
             b=self.button(modes,t("Σ Сопр.","Σ Res."),lambda:self.choose_profile("resists"),self.profile=="resists")
             if self.pending:b.config(state="disabled")
         self.inline_stats()
-        if not self.selected:self.trend()
+        if not self.selected and self.batch:self.trend()
         bar=self.row()
         self.button(bar,t("Условия","Options"),self.settings)
         self.button(bar,t("Сайт ↗","Site ↗"),self.open_site)
@@ -401,10 +422,11 @@ class TradeHUD:
         self.results=tk.Frame(self.parent,bg=theme.SIDE)
         self.results.pack(fill="x")
         rates=self.prices.rates if self.prices else {}
+        self.fallback()
         bands=price_bands(data,rates)
         for band,show in bands:
             self.valuation(band,show)
-            if band.low!=band.high or band.excluded:
+            if band.used:
                 partial=getattr(data,"total",len(data))>len(data)
                 status=t(("Низкая","Средняя","Высокая"),("Low","Medium","High"))[band.confidence]
                 status=t("Часть рынка","Partial sample") if partial else t("Надёжность ","Confidence ")+status.lower()
@@ -973,6 +995,7 @@ class TradeHUD:
         if isinstance(result,Unavailable):
             if result.reason=="limit":self.retry_at=time.monotonic()+result.delay
             self.notice=message(result,self.t)
+            if self.batch:self.cached=True
         else:
             old=len(self.batch)
             self.batch,self.cached=result

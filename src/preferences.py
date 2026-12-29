@@ -51,7 +51,7 @@ def clean(data):
         cfg[k] = "".join(cfg[k].split())[:8] or DEFAULT_CONFIG[k]
     cfg["map_hidden"] = [k for k in map_info.MODS if k in cfg["map_hidden"]]
     cfg["map_levels"] = {k:v for k,v in cfg["map_levels"].items() if k in map_info.MODS and type(v) is int and v in map_info.LEVELS}
-    if cfg["temple_goal"] not in ("rush","farm","money"): cfg["temple_goal"]="rush"
+    if cfg["temple_goal"] not in ("rush","farm","money","snake"): cfg["temple_goal"]="rush"
     if cfg["theme"] not in theme.PALETTES:
         cfg["theme"] = theme.DEFAULT
     if not re.fullmatch(r"#[0-9a-fA-F]{6}",cfg["accent"]):

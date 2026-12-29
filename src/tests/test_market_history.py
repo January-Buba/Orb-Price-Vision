@@ -53,3 +53,14 @@ Item Level: 80
     assert pct==90 and not overrides
     query=trade.search_query(item,{m.key:m.value*pct/100 for m in trade.filters_for(item) if m.key in keys})
     assert {"id":"pseudo.pseudo_total_resistance","value":{"min":54}} in query["stats"][0]["filters"]
+
+
+def test_price_summary_history(tmp_path,monkeypatch):
+    monkeypatch.setattr(history.storage,"HOME",tmp_path)
+    offers=[(SimpleNamespace(listing_seller=s),f"{v} div") for s,v in zip("aabcd",[2,3,4,6,40])]
+    band=trade.market_range(offers,{},{})
+    assert (band.minimum,band.average,band.middle)==(2,13,4)
+    history.record("one",[("div",band)],now=100)
+    assert history.latest("one",101)==[["div",100,4,3,2,13]]
+    assert not history.latest("two",101)
+    assert not history.latest("one",101+7*history.DAY)

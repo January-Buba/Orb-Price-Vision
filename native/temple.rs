@@ -151,6 +151,20 @@ impl Rules {
                 || self.r[a].link[b]
                 || self.r[b].link[a])
     }
+    fn connected(&self, a: &Board, kind: &[usize;81], i: usize, j: usize, d: usize) -> bool {
+        let b=&a.b;
+        if b[i]==0 || b[j]==0 {return false;}
+        let from=a.ex[i] & (1<<d)!=0;
+        let to=a.ex[j] & (1<<((d+2)%4))!=0;
+        if b[i]==self.path && b[j]==self.path {return from || to;}
+        if self.name(b[i])=="generator" || self.name(b[j])=="generator" {
+            if b[i]==self.path {return from;}
+            if b[j]==self.path {return to;}
+            let other=if self.name(b[i])=="generator" {j} else {i};
+            return matches!(self.name(kind[other]),"thaumaturge"|"sacrificial");
+        }
+        self.links(b[i], b[j]) || self.links(kind[i], kind[j])
+    }
     fn view(&self, a: Board) -> View {
         let b = &a.b;
         let kind = std::array::from_fn(|i| {
@@ -164,16 +178,7 @@ impl Rules {
         let mut q = VecDeque::from([START]);
         while let Some(i) = q.pop_front() {
             for &(j, d) in &self.near[i] {
-                if inside[j]
-                    || b[j] == 0
-                    || (b[i] == self.path
-                        && b[j] == self.path
-                        && a.ex[i] & (1 << d) == 0
-                        && a.ex[j] & (1 << ((d + 2) % 4)) == 0)
-                {
-                    continue;
-                }
-                if self.links(b[i], b[j]) || self.links(kind[i], kind[j]) {
+                if !inside[j] && self.connected(&a,&kind,i,j,d) {
                     inside[j] = true;
                     q.push_back(j)
                 }
@@ -213,8 +218,9 @@ impl Rules {
                 if dist[j] >= self.r[kind[i]].fx[t[i] - 1] {
                     continue;
                 }
-                for &(x, _) in &self.near[j] {
-                    if dist[x] != 99 || j == i && b[x] != self.path {
+                for &(x, d) in &self.near[j] {
+                    if dist[x] != 99 || j == i && b[x] != self.path
+                        || b[x]!=0 && !self.connected(&a,&kind,j,x,d) {
                         continue;
                     }
                     dist[x] = dist[j] + 1;
@@ -272,6 +278,10 @@ impl Rules {
             v.inside[j]
                 && if k == self.path {
                     b[j] == self.path && c.ex & (1 << d) != 0
+                } else if r.id=="generator" {
+                    b[j]==self.path && v.a.ex[j] & (1<<((d+2)%4))!=0
+                } else if self.name(b[j])=="generator" {
+                    matches!(r.id.as_str(),"thaumaturge"|"sacrificial")
                 } else {
                     !self.r[b[j]].free
                         && (self.links(k, b[j]) || self.links(k, v.kind[j]))
@@ -331,6 +341,41 @@ impl Rules {
     fn score(&self, v: &View, w: &View, i: usize, c: Card, rest: &[Card]) -> f64 {
         let r = &self.r[c.k];
         let rush = self.goal == "rush";
+        if self.goal=="snake" {
+            // Extend a single reachable tip. Leave a gap between parallel runs.
+            if !w.inside[i] || r.free {return -100.;}
+            let links=|j:usize| self.near[j].iter().filter(|&&(x,d)|
+                w.inside[x] && self.connected(&w.a,&w.kind,j,x,d)).map(|&(x,_)|x).collect::<Vec<_>>();
+            let parents=links(i);
+            if parents.len()!=1 {return -100.;}
+            let mut last=i;
+            let mut tip=parents[0];
+            let mut depth=0;
+            while tip!=START && depth<81 {
+                let prev=links(tip);
+                if prev.len()!=2 {break;}
+                let next=if prev[0]==last {prev[1]} else {prev[0]};
+                last=tip;
+                tip=next;
+                depth+=1;
+            }
+            if depth==0 && (tip!=START || links(START).len()>1) {return -80.;}
+            let space=self.near[i].iter().filter(|&&(j,_)|w.a.b[j]==0 &&
+                self.near[j].iter().all(|&(x,_)|x==i || w.a.b[x]==0)).count();
+            // Alternating runs, one empty row between lanes. If the preferred
+            // turn is blocked, the tip and free-space checks still apply.
+            let parent=parents[0];
+            let row=parent/9;
+            let west=(8-row)/2%2==0;
+            let turn=if west {0} else {8};
+            let follows=if row%2==1 || parent%9==turn {
+                i+9==parent
+            } else if west {i+1==parent} else {i==parent+1};
+            return 25.+depth as f64*3.+if space==0 {-18.} else {5.}
+                +if follows {9.} else {0.}
+                +if c.k==self.path {0.} else {4.}
+                +(self.total(w)-self.total(v)).clamp(0.,3.);
+        }
         let off = (0..81)
             .filter(|&j| v.inside[j] && v.a.b[j] == self.path)
             .map(|j| distance(i, j))
@@ -506,7 +551,7 @@ pub fn plan(s: &Value) -> Value {
         })
         .filter(|c| c.k > 0)
         .collect();
-    let mut beams = vec![(0f64, v.clone(), hand.clone(), vec![])];
+    let mut beams = vec![(0f64, v.clone(), hand.clone(), Vec::<(Card,usize)>::new())];
     let mut best = vec![];
     let mut choices = vec![vec![]; 6];
     let mut valid = vec![Vec::<usize>::new(); 6];
@@ -523,6 +568,13 @@ pub fn plan(s: &Value) -> Value {
                 for i in 0..81 {
                     if r.fits(w, i, c) {
                         let after = r.put(w, c, i);
+                        if !r.r[c.k].free && !after.inside[i] {continue;}
+                        if r.goal=="snake" {
+                            if let Some(&(_,tip))=steps.last() {
+                                if !r.near[i].iter().any(|&(j,d)| j==tip &&
+                                    r.connected(&after.a,&after.kind,i,j,d)) {continue;}
+                            }
+                        }
                         let gain = r.score(w, &after, i, c, &rest);
                         spots.push((gain, i, after));
                     }
@@ -541,6 +593,7 @@ pub fn plan(s: &Value) -> Value {
                     }
                 }
                 for (gain, i, after) in spots.into_iter().take(5) {
+                    if r.goal=="snake" && gain<0. {continue;}
                     let mut path = steps.clone();
                     path.push((c, i));
                     next.push((
@@ -563,6 +616,12 @@ pub fn plan(s: &Value) -> Value {
             break;
         }
         best = beams[0].3.clone()
+    }
+    // Keep the side-panel recommendation aligned with the best multi-card line.
+    if r.goal=="snake" {
+        if let Some(&(card,first))=best.first() {
+            choices[card.n].sort_by_key(|row|row["i"]!=first);
+        }
     }
     let aims: Vec<_> = r
         .aims(&v)
