@@ -7,6 +7,7 @@ $dest="dist/v$version"
 $python=".venv/Scripts/python.exe"
 New-Item -ItemType Directory -Force "$dest/Portable","$dest/Installer" | Out-Null
 & ./scripts/native.ps1
+. ./scripts/desktop.ps1
 $previous=$env:ORB_PRICE_VISION_HOME
 try {
     $env:ORB_PRICE_VISION_HOME=Join-Path $PWD ("build/test-"+[guid]::NewGuid())
@@ -15,7 +16,7 @@ try {
 } finally { $env:ORB_PRICE_VISION_HOME=$previous }
 & $python scripts/notices.py
 if ($LASTEXITCODE) {throw "Notices"}
-& $python -m PyInstaller --noconfirm --onefile --windowed --name OrbPriceVision --specpath build --distpath "$dest/Portable" --workpath build/work --icon ../assets/vision.ico --add-data "../assets:assets" --add-data "../build/release/native/orb_scan.dll:native" --add-data "../NOTICES.txt:." --hidden-import winrt.windows.foundation --hidden-import winrt.windows.foundation.collections --exclude-module pytest --exclude-module pytesseract --exclude-module pystray src/main.py
+& $python -m PyInstaller @loader --noconfirm --onefile --windowed --name OrbPriceVision --specpath build --distpath "$dest/Portable" --workpath build/work --icon ../assets/vision.ico --add-data "../assets:assets" --add-data "../build/desktop-target/release/orb-desktop.exe:." --add-data "../build/release/native/orb_scan.dll:native" --add-data "../NOTICES.txt:." --hidden-import winrt.windows.foundation --hidden-import winrt.windows.foundation.collections --exclude-module pytest --exclude-module pytesseract --exclude-module pystray src/main.py
 if ($LASTEXITCODE) {throw "PyInstaller"}
 Copy-Item LICENSE,LICENSE.ru.md,NOTICES.txt,README.md "$dest/Portable/"
 Compress-Archive -Path "$dest/Portable/*" -DestinationPath "$dest/OrbPriceVision-Portable-win-x64.zip" -Force

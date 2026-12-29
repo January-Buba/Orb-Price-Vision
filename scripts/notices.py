@@ -21,6 +21,18 @@ for crate in tomllib.loads((root/"native/Cargo.lock").read_text())["package"]:
         ident=crate["name"]+"-"+crate["version"]
         license_file=next((cargo/"registry/src").glob("*/"+ident+"/LICENSE-MIT"))
         parts.append(ident+"\n"+license_file.read_text(encoding="utf8"))
+for name in ("react","react-dom"):
+    parts.append(name+" 18.3.1\n"+(root/"desktop/ui"/(name+"-LICENSE.txt")).read_text(encoding="utf8"))
+registry=cargo/"registry/src"
+for crate in tomllib.loads((root/"desktop/Cargo.lock").read_text())["package"]:
+    ident=crate["name"]+"-"+crate["version"]
+    package_dir=next(registry.glob("*/"+ident),None)
+    if not package_dir:continue
+    for license_name in ("LICENSE-MIT","LICENSE-MIT.txt","LICENSE-MIT.md","LICENSE","LICENSE.txt","LICENSE.md","COPYING","LICENSE-APACHE"):
+        path=package_dir/license_name
+        if path.is_file():
+            parts.append(ident+"\n"+path.read_text(encoding="utf8",errors="replace").strip())
+            break
 for package in distributions():
     name=package.metadata["Name"]
     if name.lower().startswith(("winrt","pillow","keyboard","numpy","pyinstaller","typing_extensions","setuptools","packaging")):

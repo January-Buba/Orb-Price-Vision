@@ -1,6 +1,18 @@
 const h=React.createElement, {useState,useEffect}=React;
 const invoke=window.__TAURI__.core.invoke;
 const paths={
+  appraisal:'M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0 M15 15l6 6',
+  welcome:'M12 3a9 9 0 1 1-.01 0 M12 11v6 M12 7v1',
+  theme:'M12 3a9 9 0 1 1-.01 0 M12 3v18 M8 5v14 M5 8v8',
+  labels:'M3 4h9l9 9-8 8-10-10z M8 8v1',
+  deals:'M3 8h17l-5-5 M21 16H4l5 5',
+  modules:'M4 6h16M4 18h16M7 3v6M17 15v6',
+  hotkeys:'M2 5h20v14H2z M6 9h1m4 0h1m4 0h1M7 15h10',
+  tray:'M4 18h16M12 3v11l-5-5m5 5 5-5',
+  pause:'M8 5v14M16 5v14', nextmap:'M5 12h14M12 5l7 7-7 7',
+  clipboard:'M8 5H5v16h14V5h-3M8 3h8v5H8z M9 13h6 M9 17h4',
+  trade:'M14 4h6v6M20 4l-9 9M9 5H4v15h15v-5',
+  panels:'M3 4h18v16H3z M9 4v16 M3 9h6',
   classic:'M3 4h18v16H3z M9 4v16 M3 9h6',
   market:'M3 18l6-7 4 3 8-10 M15 4h6v6',
   settings:'M3 6h7m4 0h7M3 18h11m4 0h3M3 12h2m4 0h12 M10 4h4v4h-4z M14 16h4v4h-4z M5 10h4v4H5z',
@@ -15,17 +27,32 @@ const paths={
 function icon(id){return h('svg',{viewBox:'0 0 24 24',width:19,height:19,fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinecap:'round',strokeLinejoin:'round'},h('path',{d:paths[id]}))}
 const box=(cls,...children)=>h('div',{className:cls},...children);
 function App(){
- const [s,set]=useState(null), [mini,mode]=useState(false),[base,choose]=useState(0),[qty,type]=useState('1'),[error,fail]=useState(false);
+ const [s,set]=useState(null), [base,choose]=useState(0),[qty,type]=useState('1'),[error,fail]=useState(false);
  const t=(ru,en)=>s?.lang==='en'?en:ru;
- async function resize(enabled){try{await invoke('compact',{enabled});mode(enabled)}catch{fail(true)}}
+ const send=name=>invoke('action',{name}).catch(()=>fail(true));
  useEffect(()=>{
-   let first=true;
-   const update=async()=>{try{const data=await invoke('snapshot');set(data);fail(false);if(first){first=false;await resize(false)}}catch{fail(true)}};
-   update();const id=setInterval(update,1000);return ()=>clearInterval(id)
+   let first=true, timer, last;
+   const update=async()=>{
+    try{
+     const data=await invoke('snapshot'), json=JSON.stringify(data);
+     if(last!==json){last=json;set(data)}
+     fail(false);
+     if(first){await invoke('ready');first=false}
+    }catch{fail(true)}
+    timer=setTimeout(update,document.hidden?1200:180);
+   };
+   const keys=e=>{if(e.ctrlKey&&e.code==='KeyK'){e.preventDefault();send('commands')}};
+   addEventListener('keydown',keys);update();
+   return ()=>{clearTimeout(timer);removeEventListener('keydown',keys)}
  },[]);
  if(!s)return null;
+ const mini=s.mini;
+ document.documentElement.lang=s.lang;
+ document.body.style.zoom=mini?1:s.scale;document.body.style.setProperty('--scale',mini?1:s.scale);
+ document.body.className=s.motion?'':'still';
+ ['bg','side','panel','ink','accent','soft','violet'].forEach((k,i)=>document.body.style.setProperty('--'+k,s.colors[i]));
  function button(id,text,cls='',end=null,disabled=false){
-  return h('button',{className:cls,disabled,onClick:()=>id==='compact'?resize(!mini):invoke('action',{name:id}).catch(()=>fail(true))},icon(id),text,end)
+  return h('button',{className:cls+(s.page===id?' active':''),disabled,onClick:()=>send(mini&&id==='compact'?'expand':id)},icon(id),text,end)
  }
  const names=[t('Божественная сфера','Divine Orb'),t('Сфера хаоса','Chaos Orb'),t('Сфера возвышения','Exalted Orb')];
  const unit=s.rates[base]?base:0;
@@ -38,18 +65,25 @@ function App(){
  });
  if(mini)return box('mini',box('between',h('strong',null,qty+' × '+names[unit]),button('compact',t('Развернуть','Expand'))),box('orbs',...orbs));
  const key=i=>h('kbd',null,s.keys[i]);
- return box('shell',
- h('aside',null,box('brand',h('img',{src:'icon.ico',alt:''}),box('', 'Orb Price',h('br'),'Vision')),
- box('active',icon('home'),t('Обзор','Overview')),button('market',t('Рынок','Market')),button('maps',t('Моды карт','Map mods')),
- h('small',null,t('ПЛАНИРОВАНИЕ','PLANNING')),button('army',t('Армия','Army')),button('temple',t('Храм Атзири','Atziri’s Temple')),
- box('spacer'),button('diagnostics',t('Диагностика','Diagnostics')),button('settings',t('Настройки','Settings')),button('classic',t('Классический вид','Classic view')),h('footer',null,'2.9.0   /   PREVIEW')),
+ const nav=h('aside',null,box('brand',h('img',{src:'icon.ico',alt:''}),box('', 'Orb Price',h('br'),'Vision')),
+ button('home',t('Обзор','Overview')),button('market',t('Рынок','Market')),button('appraisal',t('Оценка','Appraisal')),
+ button('labels',t('Ценники','Price labels')),button('deals',t('Обмен','Exchange')),button('maps',t('Моды карт','Map mods')),
+ button('army',t('Армия','Army')),button('temple',t('Храм Атзири','Atziri’s Temple')),
+ box('divider'),button('modules',t('Модули','Modules')),button('theme',t('Тема','Theme')),button('settings',t('Настройки','Settings')),
+ button('diagnostics',t('Диагностика','Diagnostics')),button('welcome',t('Первый запуск','First steps')),
+ box('spacer'),button('hotkeys',t('Горячие клавиши','Hotkeys')),button('tray',t('В трей','To tray')),
+ h('button',{className:'version',onClick:()=>send('version')},s.update?t('Обновить до ','Update to ')+s.update:'v2.9.0   ·   Windows x64'));
+ if(s.page!=='home'||s.commands)return nav;
+ return box('shell',nav,
  h('main',null,box('between',h('h1',null,t('Обзор','Overview')),button('compact',t('Компактный HUD','Compact HUD'),'quiet')),
- box('sub',h('span',null,s.league),'   /   ',s.items.toLocaleString(s.lang),t(' предметов',' items')),
+ box('sub',h('span',null,s.game?t('●  Игра найдена','●  Game found'):t('Игра не найдена','Game not found')),'   /   ',s.league,'   /   ',s.items.toLocaleString(s.lang),t(' предметов',' items')),
  error&&box('warning',t('Связь с приложением потеряна','Connection lost')),
  box('panel',box('between',h('h2',null,t('Курс обмена','Exchange rates')),box('age','poe.ninja   ·   ',s.busy?t('Обновление…','Refreshing…'):s.age)),
  box('orbs',...orbs),
  box('between',h('label',null,h('input',{value:qty,inputMode:'decimal',maxLength:10,onChange:e=>{if(/^\d*[.,]?\d*$/.test(e.target.value))type(e.target.value)}}),names[unit]),
  button('refresh',t('Обновить цены','Refresh prices'),'primary',null,s.busy||!s.online))),
+ box('quick',button('clipboard',t('Предмет из буфера','Price clipboard')),button('exchange',t('Обмен','Exchange')),button('trade',t('Торговля','Trade')),button('panels',t('Окна и HUD','Windows & HUD'))),
+ box('stats',box('stat',box('',h('small',null,t('Сессия','Session')),h('strong',null,s.session[0])),button('pause',s.paused?t('Продолжить','Resume'):t('Пауза','Pause'))),box('stat',box('',h('small',null,t('Карта','Map')),h('strong',null,s.session[1])),button('nextmap',t('Следующая','Next map')))),
  h('h2',null,t('Инструменты','Tools')),
  box('tools',button('army',t('Расстановка армии','Army placement'),'tool',key(2)),button('temple',t('Маршрут Храма','Temple route'),'tool',key(3))),
  box('shortcuts',key(0),t('Оценка предмета','Price check'),key(1),t('Сканирование наград','Scan rewards'))))

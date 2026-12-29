@@ -131,7 +131,15 @@ class Tray:
         self.exit_app,self.tr=exit_app,tr
         self.win=win
         self.restore=restore
-        self.hwnd=w.HWND(u.GetParent(win.winfo_id()))
+        # Do not subclass Tk's HWND. Reentering Tcl from a Windows callback
+        # while Tcl is dispatching messages can terminate the interpreter.
+        u.CreateWindowExW.restype=w.HWND
+        self.hwnd=w.HWND(u.CreateWindowExW(0x80,"STATIC","Orb Price Vision Tray",
+                                          0,0,0,0,0,None,None,None,None))
+        if not self.hwnd:
+            raise OSError("Tray window unavailable")
+        self.pending=None
+        self.timer=None
         self.restart=u.RegisterWindowMessageW("TaskbarCreated")
         self.proc=c.WINFUNCTYPE(c.c_ssize_t,w.HWND,w.UINT,c.c_size_t,c.c_ssize_t)(self.dispatch)
         u.SetWindowLongPtrW.restype=c.c_void_p
@@ -143,6 +151,15 @@ class Tray:
         if not self.previous or not self.send(0):
             self.stop()
             raise OSError("Tray unavailable")
+        self.timer=self.win.after(50,self.drain)
+
+    def drain(self):
+        self.timer=None
+        action,self.pending=self.pending,None
+        if not self.previous:return
+        if action:action()
+        if self.previous:
+            self.timer=self.win.after(50,self.drain)
 
     def send(self, command):
         return c.windll.shell32.Shell_NotifyIconW(command,c.byref(self.data))
@@ -150,9 +167,9 @@ class Tray:
     def dispatch(self, hwnd, message, wp, lp):
         if message==0x8145:
             if lp==0x202:
-                self.win.after_idle(self.restore)
+                self.pending=self.restore
             elif lp==0x205:
-                self.win.after_idle(self.menu)
+                self.pending=self.menu
             return 0
         if message==self.restart:
             self.send(0)
@@ -191,10 +208,16 @@ class Tray:
         elif action==2:self.exit_app()
 
     def stop(self):
+        if not self.hwnd:return
+        if self.timer is not None:
+            self.win.after_cancel(self.timer)
+            self.timer=None
         self.send(2)
         if self.previous:
             u.SetWindowLongPtrW(self.hwnd,-4,c.c_void_p(self.previous))
             self.previous=None
         if self.icon:
             u.DestroyIcon(w.HICON(self.icon))
+        u.DestroyWindow(self.hwnd)
+        self.hwnd=None
 

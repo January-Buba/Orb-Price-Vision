@@ -9,13 +9,14 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Orb Price Vision   ·   2.9.0 Preview",
-        "width": 1050,
-        "height": 700,
-        "minWidth": 850,
-        "minHeight": 590,
-        "center": true,
+        "label": "main",
+        "title": "Orb Price Vision",
+        "width": 800,
+        "height": 640,
         "visible": false,
+        "create": false,
+        "decorations": false,
+        "resizable": false,
         "backgroundColor": "#0b0e16"
       }
     ],

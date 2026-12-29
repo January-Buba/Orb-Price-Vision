@@ -259,8 +259,10 @@ class Dashboard:
 
     def build_shell(self):
         t=self.tr
+        embedded=getattr(getattr(self,"preview",None),"frame",None)
         for w in self.win.winfo_children():
-            w.destroy()
+            if w is not embedded:
+                w.destroy()
         self.cached={}
         self.nav={}
         self.nav_icons={}
@@ -278,8 +280,12 @@ class Dashboard:
         def fit(event=None):
             if event and event.widget!=self.win or not viewport.winfo_exists():return
             client_width,client_height=self.win.winfo_width(),self.win.winfo_height()
-            width=max(795,round(960*self.scale))
-            height=max(620,round(665*self.scale),side.winfo_reqheight())
+            shell_ui=getattr(self,"preview",None)
+            docked=shell_ui and shell_ui.ready
+            if docked and self.page!=0:
+                client_width-=round(207*self.scale)
+            width=max(615,round(775*self.scale)) if docked else max(795,round(960*self.scale))
+            height=max(620,round(665*self.scale),0 if docked else side.winfo_reqheight())
             vertical=client_height<height
             horizontal=client_width-(v.winfo_reqwidth() if vertical else 0)<width
             vertical=client_height-(h.winfo_reqheight() if horizontal else 0)<height
@@ -291,7 +297,9 @@ class Dashboard:
             height=max(height,client_height-(h.winfo_reqheight() if horizontal else 0))
             viewport.itemconfig(surface,width=width,height=height)
             viewport.configure(scrollregion=(0,0,width,height))
-        side = tk.Frame(shell,bg=theme.SIDE)
+        self.fit_shell=fit
+        self.viewport=viewport
+        self.sidebar=side=tk.Frame(shell,bg=theme.SIDE)
         side.pack(side="left",fill="y")
         logo = row(side,pady=(20,16),padx=20)
         tk.Label(logo,image=self.mark,bg=theme.SIDE).pack(side="left")

@@ -504,15 +504,9 @@ class Vision(Dashboard,Overlay):
         if self.tray:
             self.tray.stop()
             self.tray=None
-        previous=getattr(self,"preview",None)
-        if previous and previous.ready and previous.process.poll() is not None:
-            import preview_desktop
-            try:
-                self.preview=preview_desktop.Preview(self)
-                return
-            except OSError:
-                logging.exception("Cannot reopen preview")
         self.win.deiconify()
+        if self.win.state()=="iconic":
+            self.win.state("normal")
         self.win.lift()
         self.win.focus_force()
 
@@ -648,7 +642,7 @@ if __name__=="__main__":
                     import preview_desktop
                     try:
                         app.preview=preview_desktop.Preview(app)
-                        app.win.withdraw()
+                        app.win.title("Orb Price Vision   ·   2.9.0")
                     except OSError:
                         logging.exception("Cannot launch desktop")
                         app.restore()
