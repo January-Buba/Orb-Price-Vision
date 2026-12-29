@@ -1,0 +1,32 @@
+{
+  "productName": "Orb Price Vision",
+  "version": "2.9.0",
+  "identifier": "com.orbpricevision.preview",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Orb Price Vision   ·   2.9.0 Preview",
+        "width": 1050,
+        "height": 700,
+        "minWidth": 850,
+        "minHeight": 590,
+        "center": true,
+        "visible": false,
+        "backgroundColor": "#0b0e16"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.ico"
+    ]
+  }
+}

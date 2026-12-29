@@ -504,11 +504,21 @@ class Vision(Dashboard,Overlay):
         if self.tray:
             self.tray.stop()
             self.tray=None
+        previous=getattr(self,"preview",None)
+        if previous and previous.ready and previous.process.poll() is not None:
+            import preview_desktop
+            try:
+                self.preview=preview_desktop.Preview(self)
+                return
+            except OSError:
+                logging.exception("Cannot reopen preview")
         self.win.deiconify()
         self.win.lift()
         self.win.focus_force()
 
     def exit_app(self):
+        if getattr(self,"preview",None):
+            self.preview.close()
         if hasattr(self,'live'):
             self.live.stop()
             self.watch.stop()
@@ -634,6 +644,14 @@ if __name__=="__main__":
                 app.live=live_scan.LiveScan(app)
                 app.watch=map_watch.MapWatch(app)
                 app.root.after(2500,lambda:updates.check(app))
+                if "--classic" not in sys.argv and getattr(sys,"frozen",False) and (Path(sys._MEIPASS)/"orb-desktop.exe").is_file():
+                    import preview_desktop
+                    try:
+                        app.preview=preview_desktop.Preview(app)
+                        app.win.withdraw()
+                    except OSError:
+                        logging.exception("Cannot launch desktop")
+                        app.restore()
             app.run()
     except Exception:
         logging.exception("Startup")
