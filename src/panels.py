@@ -245,12 +245,20 @@ def ritual_prices(img,grid,names,matrix,meta,lookup):
             if hit:
                 _add(slots,(l,t,r-l,b-t),*hit,lookup,unique=True)
                 occupied-=cells
+    # A seal hides part of a deferred accessory. Only try remaining cells,
+    # after larger equipment has claimed all its tiles.
+    accessories=[k for k in singles if meta[k]["category"]=="UniqueAccessories"]
     # Search only uncovered cells for dimmed or partly covered art.
     for i,j in sorted(occupied):
         l,t=bounds(i,j)
         r,b=bounds(i+1,j+1)
         rect=(l,t,r-l,b-t)
         hit=omen_hit(img,rect,names,matrix,omens) if omens else None
+        if not hit and accessories:
+            hit=dim_accessory(img.crop((l,t,r,b)),names,matrix,accessories,singles)
+            if hit:
+                _add(slots,rect,*hit,lookup,unique=True)
+                continue
         if not hit and singles:
             for offset in (0,1,-1):
                 crop=img.crop((l+offset,t+offset,r+offset,b+offset))
@@ -261,6 +269,16 @@ def ritual_prices(img,grid,names,matrix,meta,lookup):
         if hit:
             _add(slots,rect,hit[0],hit[1],lookup)
     return _summary(slots)
+
+
+def dim_accessory(crop,names,matrix,accessories,singles):
+    # Require agreement on edges and brightness, then reject lookalikes
+    # from other categories before assigning a price.
+    hit=dim_gear(crop,names,matrix,accessories)
+    if hit:
+        ranked=art_score(crop,names,matrix,singles,30)
+        if ranked[0][1]==hit[0] and ranked[0][0]-ranked[1][0]>=.075:
+            return hit
 
 
 def dim_gear(crop,names,matrix,indices):

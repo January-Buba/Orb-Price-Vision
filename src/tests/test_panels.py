@@ -54,3 +54,19 @@ def test_costs_use_market_and_stack():
     result=panels._summary(slots)
     assert len(result["matches"])==1
     assert result["total_value"]==.988
+
+
+def test_dim_accessory_with_seal():
+    import numpy as np
+    # Synthetic templates only. The lower right seal hides some of the design.
+    image=Image.new("RGB",(32,32),(5,5,21))
+    draw=ImageDraw.Draw(image)
+    draw.ellipse((6,6,25,26),outline=(85,80,74),width=3)
+    draw.rectangle((12,4,19,10),fill=(65,80,95))
+    matrix=np.stack([np.asarray(img,dtype=np.float32).ravel()
+                     for img in (image,image.transpose(Image.Transpose.ROTATE_90),image)])
+    names=["Ring A","Ring B","Other"]
+    draw.ellipse((21,21,30,30),outline=(95,90,90),width=2)
+    assert panels.dim_accessory(image,names,matrix,[0,1],[0,1])[0]=="Ring A"
+    assert panels.dim_accessory(image,names,matrix,[0,1],[0,1,2]) is None
+    assert panels.dim_accessory(Image.new("RGB",(32,32)),names,matrix,[0,1],[0,1]) is None
