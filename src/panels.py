@@ -156,6 +156,34 @@ def _summary(slots):
                 occupied_cells=len(slots),unrecognized_rects=[])
 
 
+def redemption_hit(crop,matrix,indices,w,h):
+    """Compare visible artwork when a deferred reward has a bright seal."""
+    if len(indices)<2:
+        return
+    a=np.asarray(crop.resize((32,32))).mean(2)
+    y,x=np.indices(a.shape)
+    visible=(x>2)&(x<29)&(y>2)&(y<29)&((x<32-15/w)|(y<32-15/h))
+    if w==h==1:
+        visible[:10,:12]=False
+    templates=matrix[indices].reshape(-1,32,32,3).mean(3)
+    masks=[visible]
+    if w*h>1:
+        # Empty sockets are drawn over the centre of individual cells.
+        radius=((x+.5)*w%32-16)**2+((y+.5)*h%32-16)**2
+        masks.append(visible & (radius>13**2))
+    for mask in masks:
+        target=a[mask]
+        target-=target.mean()
+        if target.std()<8:
+            continue
+        refs=templates[:,mask]
+        refs-=refs.mean(1,keepdims=True)
+        scores=(refs@target)/(np.linalg.norm(refs,axis=1)*np.linalg.norm(target)+1e-8)
+        second,first=np.argsort(scores)[-2:]
+        if scores[first]>=.76 and scores[first]-scores[second]>=.14:
+            return indices[first],float(scores[first])
+
+
 def ritual_prices(img,grid,names,matrix,meta,lookup):
     x,y,dx,dy=grid
     bounds=lambda i,j:(round(x+i*dx),round(y+j*dy))
@@ -177,6 +205,12 @@ def ritual_prices(img,grid,names,matrix,meta,lookup):
     omens=[k for k in single if str(names[k]).startswith("Omen of ")]
     singles=[k for k,m in enumerate(meta) if (m.get("w",1),m.get("h",1))==(1,1)]
     choices=[]
+    sealed=set()
+    for i,j in occupied:
+        corner=np.asarray(img.crop((*bounds(i+.58,j+.58),*bounds(i+1,j+1))))
+        red,green,blue=corner[:,:,:3].T
+        if ((red>150)&(green>100)&(blue<red*.72)).mean()>.12:
+            sealed.add((i,j))
     # Batch crops by footprint. The template matrix is shared by all trials.
     for w,h in sorted(footprints|{(1,1)}):
         trials=[]
@@ -190,6 +224,15 @@ def ritual_prices(img,grid,names,matrix,meta,lookup):
             continue
         crops=[img.crop((l+k,t+k,l+width-k,t+height-k))
                for _,(l,t,width,height) in trials for k in (0,1,2)]
+        if sealed:
+            ids=[k for k,m in enumerate(meta) if (m.get("w",1),m.get("h",1))==(w,h)]
+            for idx,(cells,rect) in enumerate(trials):
+                if max(cells) not in sealed:
+                    continue
+                hit=redemption_hit(crops[3*idx],matrix,ids,w,h)
+                if hit:
+                    k,score=hit
+                    choices.append((score,cells,rect,names[k],meta[k]["category"].startswith("Unique")))
         if w==h==1 and single:
             single_names=[names[j] for j in single]
             subset=matrix[single]
@@ -231,7 +274,7 @@ def ritual_prices(img,grid,names,matrix,meta,lookup):
     # Deferred items lose colour and carry a seal. Require agreement of
     # interior luminance and horizontal edges, ignoring borders and the seal.
     for w,h in sorted(footprints,key=lambda p:-p[0]*p[1]):
-        if w*h<4:
+        if w*h<2:
             continue
         indices=[k for k,m in enumerate(meta) if (m.get("w"),m.get("h"))==(w,h)
                  and m["category"].startswith("Unique")]

@@ -70,3 +70,20 @@ def test_dim_accessory_with_seal():
     assert panels.dim_accessory(image,names,matrix,[0,1],[0,1])[0]=="Ring A"
     assert panels.dim_accessory(image,names,matrix,[0,1],[0,1,2]) is None
     assert panels.dim_accessory(Image.new("RGB",(32,32)),names,matrix,[0,1],[0,1]) is None
+
+
+def test_redeemable_rewards_ignore_seal_and_sockets():
+    import numpy as np
+    rng=np.random.default_rng(42)
+    for w,h in [(1,1),(1,2),(2,1),(2,2),(2,3),(2,4)]:
+        art=rng.integers(10,230,(32,32,3),dtype=np.uint8)
+        refs=np.stack([art,art[::-1],art]).reshape(3,-1).astype(np.float32)
+        covered=art.copy()
+        if w*h>1:
+            y,x=np.indices((32,32))
+            covered[((x+.5)*w%32-16)**2+((y+.5)*h%32-16)**2<12**2]=0
+        covered[32-14//h:,32-14//w:]=(250,190,65)
+        crop=Image.fromarray(covered)
+        assert panels.redemption_hit(crop,refs,[0,1],w,h)[0]==0
+        assert panels.redemption_hit(crop,refs,[0,1,2],w,h) is None
+        assert panels.redemption_hit(Image.new("RGB",(32,32)),refs,[0,1],w,h) is None
