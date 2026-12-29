@@ -3,6 +3,23 @@ import game_log
 import temple
 
 
+def test_temple_hud_edges_do_not_blend_with_colour_key():
+    import strategy
+    from PIL import Image
+    road=temple.road_art([(temple.road_segments(20,20,14,6)[0],"#65caff")],9)[2]
+    for image in [road,strategy.icon("generator").resize((36,36)),
+                  strategy.icon("commander").resize((43,43))]:
+        original=image.tobytes()
+        icon=temple.hud_art(image,"#101320")
+        assert image.tobytes()==original
+        assert set(icon.getchannel("A").get_flattened_data())=={0,255}
+        key=Image.new("RGBA",icon.size,"#ff00ff")
+        rendered=Image.alpha_composite(key,icon)
+        assert icon.getpixel((0,0))[3]==0
+        for rgba,pixel in zip(icon.get_flattened_data(),rendered.get_flattened_data()):
+            assert pixel==(rgba if rgba[3] else (255,0,255,255))
+
+
 def test_wait_for_character():
     with patch.object(game_log.time,"monotonic",return_value=100) as clock:
         session=game_log.Session()

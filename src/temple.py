@@ -170,9 +170,23 @@ def road_art(lines,width):
     return left,top,image.resize((w,h),Image.Resampling.LANCZOS)
 
 
+def hud_art(image,matte):
+    # Windows removes only the exact colour key. Blend partial edges against
+    # the theme instead of letting Tk blend them with the transparent canvas.
+    from PIL import Image,ImageFilter
+    alpha=image.getchannel("A")
+    outline=alpha.point(lambda a:255 if a>=96 else 0).filter(ImageFilter.MaxFilter(3))
+    result=Image.new("RGBA",image.size,matte)
+    result.alpha_composite(image)
+    result.putalpha(outline)
+    return result
+
+
 def paint_roads(c,lines,width):
     if not lines:return
     left,top,image=road_art(lines,width)
+    if getattr(c,"temple_matte",None):
+        image=hud_art(image,c.temple_matte)
     photo=ImageTk.PhotoImage(image,master=c)
     item=c.create_image(left,top,anchor="nw",image=photo,tags="built_road")
     if not hasattr(c,"road_images"):c.road_images={}
@@ -188,9 +202,12 @@ def symbol(c,x,y,k,size,exits=15):
         road(c,x,y,size*.4,exits,theme.ACCENT)
     elif k in strategy.icons():
         if not hasattr(c,"temple_art"):c.temple_art={}
-        if (k,size) not in c.temple_art:
-            c.temple_art[k,size]=ImageTk.PhotoImage(strategy.icon(k).resize((size,size)),master=c)
-        c.create_image(x,y,image=c.temple_art[k,size])
+        matte=getattr(c,"temple_matte",None)
+        key=(k,size,matte)
+        if key not in c.temple_art:
+            image=strategy.icon(k).resize((size,size))
+            c.temple_art[key]=ImageTk.PhotoImage(hud_art(image,matte) if matte else image,master=c)
+        c.create_image(x,y,image=c.temple_art[key])
     else:
         c.create_text(x,y,text="?",fill=theme.SOFT)
 
@@ -202,6 +219,7 @@ def draw(app,area,s,result):
     try:labels.draw([])
     finally:del labels.live_geometry
     c=labels.canvas
+    c.temple_matte=theme.BG
     c.road_images={}
     scale=max(.68,h/1440)
     def tag(x,y,text,color,anchor="center"):
@@ -212,7 +230,7 @@ def draw(app,area,s,result):
     left=w-round(410*scale)
     tag(left,26*scale,objective(app.tr,s,result),theme.ACCENT,"w")
     if result["steps"] and not s["unclear"] and not s["unsure"]:
-        tag(left,314*scale,reason(app.tr,result["steps"][0],s.get("goal","rush")),theme.VIOLET,"w")
+        tag(left,(33+43*(len(result["steps"])+1))*scale,reason(app.tr,result["steps"][0],s.get("goal","rush")),theme.VIOLET,"w")
     for j,step in enumerate(result["steps"],1):
         cy=(33+j*43)*scale
         card=s["hand"][step["n"]]
