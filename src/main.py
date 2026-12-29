@@ -594,8 +594,13 @@ class Vision(Dashboard,Overlay):
         view.open()
         self.root.update()
         view.finish((quotes,False))
+        children=view.results.winfo_children()
+        prices=children[0]
+        captions={prices.itemcget(i,"text") for i in prices.find_all() if prices.type(i)=="text"}
         result["guest_trade"]=(len(from_page(panel.item,[quotes[0].row()],True))==1 and
-                                len(view.results.winfo_children())==3 and
+                                len(children)==4 and
+                                {self.tr("Минимум","Minimum"),self.tr("Оценка · медиана","Estimate · median"),
+                                 self.tr("Средняя","Average")} <= captions and
                                 view.results.winfo_children()[-1].cget("cursor")=="hand2" and
                                 not self.trade_btn.winfo_ismapped())
         self.hide()
