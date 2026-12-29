@@ -64,8 +64,10 @@ class Tools:
         choices=row(self.body,pady=5)
         buttons=[]
         summary=label(self.body,"",10,theme.MINT,True,pady=6)
-        table=self.grid([(t("Линия","Lane"),80),(t("Спереди","Front"),210),
-                         (t("Сзади","Back"),210),(t("Противник","Enemy"),250)])
+        columns=[(t("Линия","Lane"),65),(t("Спереди","Front"),190),
+                 (t("Сзади","Back"),190),(t("Противник","Enemy"),210)]
+        if stats:columns.append((t("Потери ОЗ","HP loss"),110))
+        table=self.grid(columns)
         def unit(s):
             if s is None:return "—"
             return t(w.russian().get(s.troop["id"],s.troop["n"]),s.troop["n"])+f" ×{s.count or '?'}"
@@ -82,13 +84,23 @@ class Tools:
                 return unit(own[index]) if index>=0 else "—"
             if plan:
                 delta=plan["win"]-stats["plans"][-1]["win"]
-                summary.config(text=t("К порядку карт","Compared with card order")+f"  {delta*100:+.1f} "+
-                    t("п.п.   ·   Приоритет ","pp   ·   Focus ")+unit(enemy[plan["first"]]))
+                detail=t("К порядку карт","Compared with card order")+f"  {delta*100:+.1f} "+t("п.п.","pp")
+                if plan.get("guard_win") is not None:
+                    detail+="   ·   "+army_field.guard_text(t,plan)
+                else:
+                    detail+=t("   ·   Приоритет ","   ·   Focus ")+unit(enemy[plan["first"]])
+                summary.config(text=detail)
             for i in range(4):
                 rivals=" / ".join(unit(enemy[j]) for j in (i,i+4))
-                table.insert("","end",values=(f"{i+1} / {i+5}",stack(i),stack(i+4),rivals),
+                values=[f"{i+1} / {i+5}",stack(i),stack(i+4),rivals]
+                if plan:
+                    values.append(" / ".join(f"{plan['health_lost'][j]:.0%}" if placement[j]>=0 else "—"
+                                             for j in (i,i+4)))
+                table.insert("","end",values=values,
                     tags=("active",) if plan and plan["first"]%4==i else ())
         if stats:
+            self.hint(t("Потери ОЗ спереди / сзади усреднены по всем боям. Прочность орудия не моделируется.",
+                        "Front / back HP loss averages all trials. Siege engine durability is not simulated."))
             for p in stats["plans"]:
                 text=army_field.plan_title(t,p["mode"])+f'   {p["win"]:.0%} / {p["lost"]:.0%}'
                 buttons.append(button(choices,text,lambda p=p:show(p)))

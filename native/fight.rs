@@ -150,7 +150,7 @@ type Side = [Unit; 8];
 fn beside(i: usize, j: usize) -> bool {
     (i % 4).abs_diff(j % 4) + (i / 4).abs_diff(j / 4) == 1
 }
-fn fight(a: [Side; 2], r: &Rules) -> (bool, f64, f64) {
+fn fight(a: [Side; 2], r: &Rules) -> (bool, f64, f64, [f64;8]) {
     let mut full = [[0.; 8]; 2];
     let mut hit = full;
     let mut pass = [[[0.; 8]; 8]; 2];
@@ -349,21 +349,24 @@ fn fight(a: [Side; 2], r: &Rules) -> (bool, f64, f64) {
     }
     let win = now[1].iter().all(|&x| x == 0.) && now[0].iter().any(|&x| x > 0.);
     let cost = a[0].iter().map(|u| u.cost()).sum::<f64>().max(1.);
+    let depletion: [f64;8] = std::array::from_fn(|i| {
+        if full[0][i] > 0. { (1. - now[0][i] / full[0][i]).clamp(0.,1.) } else { 0. }
+    });
     let loss = (0..8)
-        .filter(|&i| full[0][i] > 0.)
-        .map(|i| (1. - now[0][i] / full[0][i]) * a[0][i].cost())
+        .map(|i| depletion[i] * a[0][i].cost())
         .sum::<f64>()
         / cost;
     (
         win,
         loss,
         now[1].iter().sum::<f64>() / full[1].iter().sum::<f64>().max(1.),
+        depletion,
     )
 }
 fn chance<'a>(a: Side, b: Side, rules: impl Iterator<Item = &'a Rules>) -> (f64, f64) {
     let (mut wins, mut lost, mut all, mut n) = (0., 0., 0., 0.);
     for r in rules {
-        let (win, l, _) = fight([a, b], r);
+        let (win, l, _, _) = fight([a, b], r);
         all += l;
         n += 1.;
         if win {
@@ -422,7 +425,7 @@ pub fn plan(s: &Value) -> Value {
             search
                 .iter()
                 .map(|r| {
-                    let (win, l, e) = fight([army, b], r);
+                    let (win, l, e, _) = fight([army, b], r);
                     if win {
                         1. + 0.6 * (1. - l)
                     } else {
@@ -471,8 +474,23 @@ pub fn plan(s: &Value) -> Value {
     candidates.sort();
     candidates.dedup();
     let mut results: Vec<_> = candidates.iter().map(|&order| {
-        let (win,lost)=chance(deploy(order),b,proof.iter());
-        (order,win,lost)
+        let army=deploy(order);
+        let mut health_lost=[0.;8];
+        let (mut wins,mut won_loss,mut total_loss,mut held)=(0.,0.,0.,0.);
+        for rule in &proof {
+            let (win,loss,_,health)=fight([army,b],rule);
+            total_loss+=loss;
+            for i in 0..8 { health_lost[i]+=health[i]; }
+            if win {
+                wins+=1.;
+                won_loss+=loss;
+                // Guard survival is observable in the model. The engine
+                // itself has no known HP or damage profile.
+                if siege.is_some_and(|s| army[s-4].n>0. && health[s-4]<1.) { held+=1.; }
+            }
+        }
+        let n=proof.len() as f64;
+        (order,wins/n,if wins>0. {won_loss/wins} else {total_loss/n},held/n,health_lost.map(|x|x/n))
     }).collect();
     results.sort_by(|x,y| y.1.total_cmp(&x.1).then(x.2.total_cmp(&y.2)));
     let winner=results[0];
@@ -480,7 +498,14 @@ pub fn plan(s: &Value) -> Value {
         .min_by(|x,y| x.2.total_cmp(&y.2).then(y.1.total_cmp(&x.1))).unwrap_or(&winner);
     let reference=*results.iter().find(|x| x.0==original).unwrap();
     let mut plans=Vec::new();
-    for (mode,(order,win,lost)) in [("win",winner),("save",safe),("cards",reference)] {
+    let mut modes=vec![("win",winner),("save",safe)];
+    if siege.is_some() {
+        let protected=*results.iter().max_by(|x,y|x.3.total_cmp(&y.3)
+            .then(x.1.total_cmp(&y.1)).then(y.2.total_cmp(&x.2))).unwrap();
+        modes.push(("guard",protected));
+    }
+    modes.push(("cards",reference));
+    for (mode,(order,win,lost,guard_win,health_lost)) in modes {
         let own=deploy(order);
         let first = (0..8)
             .filter(|&i| b[i].n > 0.)
@@ -493,7 +518,8 @@ pub fn plan(s: &Value) -> Value {
             .map(|x| x.0);
         let mut visible=order.map(|i|i as i32);
         if let Some(slot)=siege { visible[slot]=-2; }
-        plans.push(json!({"mode":mode,"order":visible,"win":win,"lost":lost,"first":first}));
+        plans.push(json!({"mode":mode,"order":visible,"win":win,"lost":lost,"first":first,
+            "guard_win":siege.map(|_|guard_win),"health_lost":health_lost}));
     }
     let mut summary=plans[0].clone();
     summary["played"]=json!(known.len()*search.len()+results.len()*proof.len()

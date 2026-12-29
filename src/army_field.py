@@ -222,6 +222,8 @@ def draw(app,area,teams,order,stats=None,anchor=None):
               t("Проверьте численность","Check counts"))
         if SIEGE in order:text+=t("  ·  Орудие №7","  ·  Siege #7")
         badge(x/k,y/k,text,theme.MINT if stats else theme.SOFT,17,"w")
+        if stats and stats.get("guard_win") is not None:
+            badge(x/k,y/k+34,guard_text(t,stats),theme.VIOLET,16,"w")
         return
     places=targets(foes,width/k/2)
     if SIEGE in order:
@@ -248,7 +250,8 @@ def draw(app,area,teams,order,stats=None,anchor=None):
         badge(30,125,t("Победы в модели","Simulated wins")+f"  {stats['win']:.0%}    "+
               t("Потери мощи","Power lost")+f"  {stats['lost']:.1%}",theme.MINT,17,"w")
         if stats.get("mode"):
-            badge(30,162,plan_title(t,stats["mode"])+"  ·  "+t("модель, не гарантия","model only"),theme.VIOLET,16,"w")
+            detail=guard_text(t,stats) if stats.get("guard_win") is not None else t("модель, не гарантия","model only")
+            badge(30,162,plan_title(t,stats["mode"])+"  ·  "+detail,theme.VIOLET,16,"w")
         if stats.get("first") is not None:
             target=foes[stats["first"]]
             badge(target.x+30,target.y+109,t("Приоритет","Focus"),theme.ACCENT,16)
@@ -258,8 +261,13 @@ def draw(app,area,teams,order,stats=None,anchor=None):
         badge(30,164,t("?  Численность неизвестна","?  Unknown count"),theme.SOFT,16,"w")
 
 
+def guard_text(t,stats):
+    return t("Победы с уцелевшим отрядом №3","Wins with slot 3 surviving")+f"  {stats['guard_win']:.0%}"
+
+
 def plan_title(t,mode):
     return {"win":t("К победе","Win rate"),"save":t("Беречь армию","Limit losses"),
+            "guard":t("Прикрытие","Guard"),
             "cards":t("Как на картах","Card order")}[mode]
 
 

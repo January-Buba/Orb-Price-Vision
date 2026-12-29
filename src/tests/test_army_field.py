@@ -60,3 +60,19 @@ def test_mission_count_plaque_grids():
     assert list(mission.grids(field))==[([276,384,492,600],464,557,108)]
     field[557]=0
     assert not list(mission.grids(field))
+
+
+def test_siege_guard_reports_all_trials():
+    import strategy
+    units=[a.Stack(t,0,0,i+12) for i,t in enumerate(workshop.data()["troops"][:8])]
+    result=strategy.battle([units,units[::-1]],6)
+    win,save,guard,cards=result["plans"]
+    assert guard["mode"]=="guard" and cards["mode"]=="cards"
+    for p in result["plans"]:
+        assert 0<=p["guard_win"]<=p["win"]<=1
+        assert p["guard_win"]<=guard["guard_win"]
+        assert len(p["health_lost"])==8 and p["health_lost"][6]==0
+        assert all(0<=v<=1 for v in p["health_lost"])
+    ordinary=strategy.battle([units,units[::-1]])
+    assert len(ordinary["plans"])==3
+    assert all(p["guard_win"] is None for p in ordinary["plans"])
