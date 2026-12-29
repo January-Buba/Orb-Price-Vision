@@ -377,6 +377,16 @@ pub fn plan(s: &Value) -> Value {
     let side = |n: usize| std::array::from_fn(|i| Unit::parse(&s["teams"][n][i], 8 * n + i));
     let a: Side = side(0);
     let b: Side = side(1);
+    // Keep an eight-card permutation. Swapping with the reserved slot
+    // changes which troop stays in reserve, never the siege position.
+    let siege = s["siege"].as_u64().filter(|v| (4..8).contains(v)).map(|v| v as usize);
+    let deploy = |order: [usize; 8]| {
+        let mut army = order.map(|i| a[i]);
+        if let Some(slot) = siege {
+            army[slot] = Unit::default();
+        }
+        army
+    };
     let search = guesses(s, 1, 14);
     let proof = guesses(s, 2, 160);
     let mut line = [0usize, 1, 2, 3, 4, 5, 6, 7];
@@ -387,12 +397,14 @@ pub fn plan(s: &Value) -> Value {
     let mut top = f64::NEG_INFINITY;
     let mut score = |p: [usize; 8]| {
         *known.entry(p).or_insert_with(|| {
-            let army = p.map(|i| a[i]);
+            let army = deploy(p);
             let penalty = army
                 .iter()
                 .enumerate()
                 .map(|(i, u)| {
-                    if i < 4 && u.far() {
+                    if Some(i) == siege {
+                        0.
+                    } else if i < 4 && u.far() {
                         0.09
                     } else if i >= 4 && !u.far() && !u.has(20) {
                         0.025
@@ -401,6 +413,12 @@ pub fn plan(s: &Value) -> Value {
                     }
                 })
                 .sum::<f64>();
+            let guard = siege.map_or(0., |slot| {
+                let u = army[slot-4];
+                let hp = u.hp*u.n;
+                let threat = b[slot].hp*b[slot].n + b[slot-4].hp*b[slot-4].n;
+                0.06 * hp / (hp + threat + 1.)
+            });
             search
                 .iter()
                 .map(|r| {
@@ -413,7 +431,7 @@ pub fn plan(s: &Value) -> Value {
                 })
                 .sum::<f64>()
                 / 14.
-                - penalty
+                - penalty + guard
         })
     };
     for (front, back) in [(0, 0), (1, 2), (2, 1), (3, 3)] {
@@ -453,7 +471,7 @@ pub fn plan(s: &Value) -> Value {
     candidates.sort();
     candidates.dedup();
     let mut results: Vec<_> = candidates.iter().map(|&order| {
-        let (win,lost)=chance(order.map(|i| a[i]),b,proof.iter());
+        let (win,lost)=chance(deploy(order),b,proof.iter());
         (order,win,lost)
     }).collect();
     results.sort_by(|x,y| y.1.total_cmp(&x.1).then(x.2.total_cmp(&y.2)));
@@ -463,7 +481,7 @@ pub fn plan(s: &Value) -> Value {
     let reference=*results.iter().find(|x| x.0==original).unwrap();
     let mut plans=Vec::new();
     for (mode,(order,win,lost)) in [("win",winner),("save",safe),("cards",reference)] {
-        let own=order.map(|i|a[i]);
+        let own=deploy(order);
         let first = (0..8)
             .filter(|&i| b[i].n > 0.)
             .map(|i| {
@@ -473,7 +491,9 @@ pub fn plan(s: &Value) -> Value {
             })
             .max_by(|a, b| a.1 .0.total_cmp(&b.1 .0).then(b.1 .1.total_cmp(&a.1 .1)))
             .map(|x| x.0);
-        plans.push(json!({"mode":mode,"order":order,"win":win,"lost":lost,"first":first}));
+        let mut visible=order.map(|i|i as i32);
+        if let Some(slot)=siege { visible[slot]=-2; }
+        plans.push(json!({"mode":mode,"order":visible,"win":win,"lost":lost,"first":first}));
     }
     let mut summary=plans[0].clone();
     summary["played"]=json!(known.len()*search.len()+results.len()*proof.len()

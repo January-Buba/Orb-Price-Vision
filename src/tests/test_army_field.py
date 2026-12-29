@@ -37,3 +37,26 @@ def test_front_melee_protects_back():
     result=a.plan([archer]*4+[knight]*4,[knight]*8)
     assert set(result[:4])=={4,5,6,7}
     assert set(result[4:])==set(range(4))
+
+
+def test_siege_reserves_seventh_in_both_modes():
+    import strategy
+    units=[a.Stack(t,0,0,30) for t in workshop.data()["troops"][:8]]
+    teams=(units,units[::-1])
+    plans=strategy.battle(teams,6)["plans"]
+    for order in [a.plan(*teams,6),*(p["order"] for p in plans)]:
+        assert order[6]==a.SIEGE
+        assert len({i for i in order if i>=0})==7
+    assert a.siege_position(Image.new("RGB",(1280,720))) is None
+
+
+def test_mission_count_plaque_grids():
+    import mission
+    import numpy as np
+    field=np.zeros((1310,1850),np.uint8)
+    for y in (464,557):
+        for x in (276,384,492,600):
+            field[y,x-18:x+19]=220
+    assert list(mission.grids(field))==[([276,384,492,600],464,557,108)]
+    field[557]=0
+    assert not list(mission.grids(field))

@@ -125,24 +125,11 @@ def road_directions(board,exits,i):
 
 
 def road_segments(x,y,size,mask):
-    """Join opposite exits through the centre and round right-angle bends."""
+    """Keep the open ends and angular turns shown on a Temple card."""
     ends=[(x+dx*size,y+dy*size) for i,(dx,dy) in enumerate(DIRECTIONS) if mask&(1<<i)]
-    if not ends:
-        return [[(x-size*.64,y+size*.64),(x+size*.64,y-size*.64)]]
-    if len(ends)==1:
-        a,b=ends[0]
-        return [[(x+(x-a)*.36,y+(y-b)*.36),(a,b)]]
+    if not ends:return []
     if len(ends)==2:
-        if mask in (5,10):
-            return [ends]
-        (a,b),(u,v)=ends
-        # Straight at cell boundaries, then a short quadratic bend.
-        line=[(a,b)]
-        for n in range(13):
-            t=n/12
-            line.append((x+.48*((1-t)**2*(a-x)+t*t*(u-x)),
-                         y+.48*((1-t)**2*(b-y)+t*t*(v-y))))
-        return [line+[(u,v)]]
+        return [ends] if mask in (5,10) else [[ends[0],(x,y),ends[1]]]
     return [[(x,y),end] for end in ends]
 
 
@@ -158,15 +145,22 @@ def road_art(lines,width):
     image=Image.new("RGBA",(w*scale,h*scale))
     draw=ImageDraw.Draw(image)
     strokes=[([(round((x-left)*scale),round((y-top)*scale)) for x,y in line],color) for line,color in lines]
-    for ratio in (1.24,1,.62,.18):
-        radius=max(1,round(width*ratio*scale/2))
+    # Square junctions and flat open ends. Draw all rims before interiors.
+    for rim in (True,False):
+        radius=width*scale*(.50 if rim else .36)
         for points,color in strokes:
-            ink=theme.BG if ratio>1 else color
-            if ratio==.62:
-                ink=tuple(round(a*.68+b*.32) for a,b in zip(ImageColor.getrgb(theme.FIELD),ImageColor.getrgb(color)))
-            draw.line(points,fill=ink,width=2*radius+1,joint="curve")
-            for x,y in (points[0],points[-1]):
-                draw.ellipse((x-radius,y-radius,x+radius,y+radius),fill=ink)
+            ink=color if rim else tuple(round(a*.57+b*.43) for a,b in
+                zip(ImageColor.getrgb(theme.FIELD),ImageColor.getrgb(color)))
+            for (x,y),(u,v) in zip(points,points[1:]):
+                length=math.hypot(u-x,v-y)
+                if not length:continue
+                dx,dy=(y-v)*radius/length,(u-x)*radius/length
+                draw.polygon([(x+dx,y+dy),(u+dx,v+dy),(u-dx,v-dy),(x-dx,y-dy)],fill=ink)
+            x,y=points[len(points)//2] if len(points)==3 else points[0]
+            if len(points)==3 or (len(points)==2 and any(
+                other is not points and other[0]==points[0] for other,_ in strokes)):
+                d=radius*math.sqrt(2)
+                draw.polygon([(x-d,y),(x,y-d),(x+d,y),(x,y+d)],fill=ink)
     return left,top,image.resize((w,h),Image.Resampling.LANCZOS)
 
 
@@ -194,12 +188,12 @@ def paint_roads(c,lines,width):
 
 
 def road(c,x,y,size,mask,color):
-    paint_roads(c,[(line,color) for line in road_segments(x,y,size,mask)],max(3,size*.61))
+    paint_roads(c,[(line,color) for line in road_segments(x,y,size,mask)],max(3,size*.92))
 
 
 def symbol(c,x,y,k,size,exits=15):
     if k=="path":
-        road(c,x,y,size*.4,exits,theme.ACCENT)
+        road(c,x,y,size*.32,exits,theme.ACCENT)
     elif k in strategy.icons():
         if not hasattr(c,"temple_art"):c.temple_art={}
         matte=getattr(c,"temple_matte",None)
@@ -237,13 +231,9 @@ def draw(app,area,s,result):
         symbol(c,left+13*scale,cy,step["k"],round(36*scale),card.get("exits",15))
         tag(left+42*scale,cy,f'{j}   {cell(step["i"])}   {name(app.tr,step["k"])}   ·   №{step["n"]+1}',theme.INK,"w")
         px,py=s["spots"][step["i"]]
-        if step["k"]=="path":
-            radius=round(14*scale)
-            c.create_oval(px*w-radius,py*h-radius,px*w+radius,py*h+radius,fill=theme.MINT,outline=theme.BG)
-            c.create_text(px*w,py*h,text=str(j),font=("Segoe UI",-round(16*scale),"bold"),fill=theme.BG)
-        else:
-            symbol(c,px*w,py*h,step["k"],round(43*scale),card.get("exits",15))
-            tag(px*w-21*scale,py*h-16*scale,str(j),theme.MINT)
+        size=round((86 if step["k"]=="path" else 43)*scale)
+        symbol(c,px*w,py*h,step["k"],size,card.get("exits",15))
+        tag(px*w-29*scale,py*h-24*scale,str(j),theme.MINT)
     if s["unclear"] or s["unsure"] or not result["steps"]:
         tag(left,338*scale,app.tr("Проверьте карты в «Инструментах»","Check cards in Tools"),theme.SOFT,"w")
 
@@ -335,14 +325,13 @@ def page(tools):
         for i,k in enumerate(current["kind"]):
             if k!="path":continue
             x,y=centers[i]
-            mask=road_directions(current["kind"],s["exits"],i)
+            mask=s["exits"].get(str(i)) or road_directions(current["kind"],s["exits"],i)
             if i==76:mask|=4
-            if not mask and str(i) in s["exits"]:mask=s["exits"][str(i)]
             color=theme.ACCENT if current["inside"][i] else theme.SOFT
             lines.extend((line,color) for line in road_segments(x,y,d*.535,mask))
             if i==76:
                 lines.append(([(x-.5*d,y+.5*d),(x-.87*d,y+.87*d)],color))
-        paint_roads(c,lines,max(3,d*.39))
+        paint_roads(c,lines,max(3,d*.54))
         for i,k in enumerate(current["kind"]):
             x,y=centers[i]
             rank=places.get(i)
@@ -356,7 +345,10 @@ def page(tools):
                 c.create_text(x,y,text="?",fill=theme.SOFT)
             elif i in planned and not editing:
                 n,a=planned[i]
-                if a["k"]!="path":
+                if a["k"]=="path":
+                    road(c,x,y,d*.49,s["hand"][a["n"]].get("exits",15),theme.MINT)
+                    x,y=x-d*.67,y-d*.04
+                else:
                     symbol(c,x,y,a["k"],max(10,int(1.22*d)),s["hand"][a["n"]].get("exits",15))
                     x,y=x-d*.47,y-d*.44
                 r=d*.36

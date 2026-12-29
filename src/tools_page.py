@@ -78,6 +78,7 @@ class Tools:
             placement=plan["order"] if plan else order
             def stack(i):
                 index=placement[i]
+                if index==army_field.SIEGE:return t("Осадное орудие","Siege engine")
                 return unit(own[index]) if index>=0 else "—"
             if plan:
                 delta=plan["win"]-stats["plans"][-1]["win"]

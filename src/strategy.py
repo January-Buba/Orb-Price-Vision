@@ -49,8 +49,8 @@ def _run(op,msg,pixels):
     return out[:n]
 
 
-def battle(teams):
-    return execute("battle",{"teams":[[{"t":s.troop,"n":s.count} if s else None for s in side] for side in teams]})
+def battle(teams,siege=None):
+    return execute("battle",{"siege":siege,"teams":[[{"t":s.troop,"n":s.count} if s else None for s in side] for side in teams]})
 
 
 @lru_cache(None)

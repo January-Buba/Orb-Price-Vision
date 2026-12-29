@@ -53,3 +53,8 @@ def test_bends_and_branches():
         endpoints={p for line in lines for p in (line[0],line[-1])}
         for i,(dx,dy) in enumerate(temple.DIRECTIONS):
             assert ((dx*10,dy*10) in endpoints)==bool(mask&(1<<i))
+
+
+def test_temple_cards_show_exact_turn_and_no_fake_exit():
+    assert temple.road_segments(0,0,10,6)==[[(10,10),(0,0),(-10,10)]]
+    assert temple.road_segments(0,0,10,0)==[]

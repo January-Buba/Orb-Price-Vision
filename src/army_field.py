@@ -73,7 +73,62 @@ def scan(img):
         return tuple([Stack(troops[r[0]],*r[1:]) if r else None for r in team] for team in result)
 
 
-def plan(own,enemy):
+SIEGE=-2
+
+
+def siege_position(img):
+    """The siege engine always occupies rear slot seven. Coordinates in the 1440p field."""
+    k=img.height/1440
+    def region(box):
+        return img.crop(tuple(round(v*k) for v in box)).convert("RGB")
+    # Luminance signature of the engine card, excluding its placement tick.
+    ref=np.array([[85,97,100,98,100,98,99,112,119,111],
+                  [84,103,106,107,75,69,76,101,125,115],
+                  [80,96,95,105,72,59,59,107,115,111],
+                  [76,88,88,91,71,71,44,102,114,111],
+                  [69,85,82,59,50,52,49,89,101,102],
+                  [63,74,60,54,44,65,58,82,86,83],
+                  [50,52,59,49,41,61,55,79,79,70],
+                  [44,46,51,35,37,60,51,65,63,61],
+                  [27,29,26,24,28,34,32,29,36,27]],float)
+    def signature(a):
+        a=a.copy();a[:3,7:]=a[:3,:7].mean(1,keepdims=True)
+        v=a-a.mean(1,keepdims=True)
+        v[:3,7:]=0
+        return v/max(1,np.linalg.norm(v))
+    card=np.asarray(region((6,1080,126,1190)).convert("L").resize((10,9)),float)
+    if (signature(ref)*signature(card)).sum()<.78:
+        return None
+    return 6
+
+
+def analyse(frame,auto):
+    import strategy,mission
+    teams=scan(frame)
+    anchor=None
+    if teams:
+        siege=siege_position(frame)
+        for unit in teams[1]:
+            if unit and not unit.count:
+                k=frame.height/1440
+                x,y=unit.x,unit.y
+                patch=frame.crop(tuple(round(a*k) for a in (x,y+52,x+61,y+96)))
+                g=np.asarray(patch.convert("L").resize((61,44)))
+                peaks=np.flatnonzero((g[:18,12:48]>175).sum(1)>=33)
+                if len(peaks):
+                    top=peaks[0]+2
+                    unit.count=mission.number(g[top:top+23,11:58])
+    else:
+        result=mission.scan(frame)
+        if not result:return None,None,None,None
+        teams,siege,anchor=result
+    if (auto or anchor) and all(s and s.count for s in sum(teams,[])):
+        stats=strategy.battle(teams,siege)
+        return teams,stats["order"],stats,anchor
+    return teams,plan(*teams,siege),None,anchor
+
+
+def plan(own,enemy,siege=None):
     """Maximise the sum of lane scores, using each visible stack exactly once."""
     available=sum(1<<i for i,t in enumerate(own) if t)
     from statistics import median
@@ -101,28 +156,33 @@ def plan(own,enemy):
             value+=.5 if a.troop["l"]*(a.count or typical)>=b.troop["l"]*(b.count or typical) else 0
         for rival in rivals:
             value+=matchup(a,rival)+(matchup(b,rival)*.7 if b else 0)
+        if lane+4==siege:
+            value+=min(3,2*strength(a)/max(1,threat))+(1 if not workshop.ranged(a.troop) else -1)
         return value
 
     @lru_cache(None)
     def solve(lane,mask):
         if lane==4:
-            return (0,()) if not mask else (-math.inf,())
+            return (0,()) if mask.bit_count()==max(0,available.bit_count()-7) * int(siege is not None) else (-math.inf,())
         choices=[i for i in range(8) if mask>>i&1]+[-1]
         best=(-math.inf,())
         for front in choices:
             for back in choices:
+                if lane+4==siege and back>=0:continue
                 if back>=0 and (front<0 or front==back): continue
                 rest=mask
                 for i in (front,back):
                     if i>=0: rest^=1<<i
-                if rest.bit_count()>2*(3-lane): continue
+                if rest.bit_count()>2*(3-lane)+int(siege is not None): continue
                 tail,arrangement=solve(lane+1,rest)
                 value=score(lane,front,back)+tail
                 if value>best[0]:
                     best=value,((front,back),)+arrangement
         return best
     pairs=solve(0,available)[1]
-    return [pair[r] for r in range(2) for pair in pairs]
+    order=[pair[r] for r in range(2) for pair in pairs]
+    if siege is not None:order[siege]=SIEGE
+    return order
 
 
 def targets(foes,center):
@@ -137,7 +197,7 @@ def targets(foes,center):
              median(dy)+(457 if i<4 else 565.5)+240*(i%4)) for i in range(8)]
 
 
-def draw(app,area,teams,order,stats=None):
+def draw(app,area,teams,order,stats=None,anchor=None):
     _,ox,oy,width,height=area
     labels=app.labels
     labels.live_geometry=ox,oy,width,height
@@ -156,7 +216,21 @@ def draw(app,area,teams,order,stats=None):
         l,u,r,b=c.bbox(item)
         box=c.create_rectangle(l-7*k,u-3*k,r+7*k,b+3*k,fill=theme.BG,outline=color,width=max(1,round(k)))
         c.tag_lower(box,item)
+    if anchor:
+        x,y=anchor
+        text=(t("Победы в модели","Simulated wins")+f"  {stats['win']:.0%}" if stats else
+              t("Проверьте численность","Check counts"))
+        if SIEGE in order:text+=t("  ·  Орудие №7","  ·  Siege #7")
+        badge(x/k,y/k,text,theme.MINT if stats else theme.SOFT,17,"w")
+        return
     places=targets(foes,width/k/2)
+    if SIEGE in order:
+        index=order.index(SIEGE)
+        badge(*places[index],f"{index+1}   "+t("Осадное орудие","Siege engine"),theme.VIOLET,18)
+        badge(70,1094,str(index+1),theme.VIOLET,22)
+        for j,unit in enumerate(own):
+            if unit and j not in order:
+                badge(unit.x+60,unit.y+20,t("Запас","Reserve"),theme.SOFT,16)
     for i,source in enumerate(order):
         if source<0: continue
         unit=own[source]
@@ -282,7 +356,7 @@ def request(app,temple_mode=False):
             app.hide()
             return
         app.root.after(150,tick)
-    def finish(teams,order,stats,error):
+    def finish(teams,order,stats,error,anchor):
         app._army_reading=False
         if app._army_job is not token:return
         if game_rect()!=area:
@@ -296,7 +370,7 @@ def request(app,temple_mode=False):
             if temple_mode:
                 app.show(app.tr("Храм","Temple"),app.tr("Откройте пульт Храма и покажите все карты.","Open the Temple console with all cards visible."),auto_hide=True)
             else:
-                app.show(app.tr("Армия","Army"),app.tr("Откройте поле перед боем. Нужны карточки и значки врага.","Open deployment with unit cards and enemy portraits visible."),auto_hide=True)
+                app.show(app.tr("Армия","Army"),app.tr("Откройте карту с обеими армиями или поле боя.","Open the mission with both armies visible or the deployment field."),auto_hide=True)
             return
         if temple_mode:
             import temple
@@ -307,11 +381,14 @@ def request(app,temple_mode=False):
             temple.draw(app,area,teams,order)
         else:
             app.last_deployment=(teams,order,stats)
-            draw(app,area,teams,order,stats)
+            draw(app,area,teams,order,stats,anchor)
+            if anchor:
+                app.root.after(150,tick)
+                return
         controls(app,area,temple_mode,teams,stats)
         app.root.after(150,tick)
     def worker():
-        teams=order=stats=None
+        teams=order=stats=anchor=None
         error=False
         try:
             if app._army_job is token and game_rect()==area:
@@ -327,17 +404,11 @@ def request(app,temple_mode=False):
                             temple.configure(app,teams)
                             order=strategy.route(teams)
                     else:
-                        teams=scan(frame)
-                        if teams:
-                            if app.cfg["army_auto"] and all(s and s.count for s in sum(teams,[])):
-                                stats=strategy.battle(teams)
-                                order=stats["order"]
-                            else:
-                                order=plan(*teams)
+                        teams,order,stats,anchor=analyse(frame,app.cfg["army_auto"])
         except Exception:
             error=True
             logging.exception("Temple analysis" if temple_mode else "Army analysis")
-        app.root.after(0,lambda:finish(teams,order,stats,error))
+        app.root.after(0,lambda:finish(teams,order,stats,error,anchor))
     def launch():
         app._army_reading=True
         app.root.after(85,lambda:threading.Thread(target=worker,daemon=True,name="opv-strategy").start())

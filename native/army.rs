@@ -92,7 +92,16 @@ impl Frame<'_> {
         let (x, y, w, h) = if own {
             (x + 41, y + 80, 45, 20)
         } else {
-            (x + 5, y + 66, 49, 21)
+            // Some portraits are offset from the number plaque. Locate its
+            // bright top rule to keep the upper loop of 8 inside the crop.
+            let top = (53..=68).find(|&dy| {
+                y+dy>=0 && y+dy<self.height && x>=0 && x+48<=self.width &&
+                (12..48).filter(|&dx| self.gray[((y+dy)*self.width+x+dx) as usize]>175).count()>=33
+            });
+            match top {
+                Some(dy) => (x+6, y+dy+2, 48, 23),
+                None => (x+5, y+66, 49, 21),
+            }
         };
         if x < 0 || y < 0 || x + w > self.width || y + h > self.height {
             return None;
