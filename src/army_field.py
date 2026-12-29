@@ -238,7 +238,7 @@ def controls(app,area,temple_mode,teams=None,stats=None):
                 selector.config(text=plan_title(t,plan["mode"])+"  ↻")
                 draw(app,area,teams,plan["order"],plan)
             selector=button(win,plan_title(t,choices[0]["mode"])+"  ↻",switch)
-            selector.config(width=16)
+            selector.config(width=18)
             selector.index=0
     else:
         import temple

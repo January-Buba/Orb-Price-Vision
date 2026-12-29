@@ -432,7 +432,11 @@ app.win.mainloop()
 assert app.tray and app.win.state()=="withdrawn"
 app.restore()
 app.win.update()
+app.settings_panel()
+app.win.update()
+assert app._settings_win.attributes("-toolwindow")
 app.win.tk.call(app.win.protocol("WM_DELETE_WINDOW"))
+assert app._settings_win is None
 app.root.update()
 assert app.win.state()=="withdrawn" and app.tray
 assert not main.desktop.u.IsWindowVisible(main.desktop.u.GetParent(app.win.winfo_id()))

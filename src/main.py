@@ -478,6 +478,7 @@ class Vision(Dashboard,Overlay):
         self.hide()  # icon loading may have opened the overlay panel
         self.restore()
         win=tk.Toplevel(self.win,bg=theme.BG)
+        win.transient(self.win)
         win.title(self.tr("Проверка вкладки","Tab check"))
         win.iconbitmap(str(self.icon))
         label(win,title,15,theme.ACCENT,True,padx=14,pady=(12,4))
@@ -496,6 +497,7 @@ class Vision(Dashboard,Overlay):
                 if messagebox.askyesno("Orb Price Vision",self.tr("Трей недоступен. Выйти?","Tray unavailable. Exit?"),parent=self.win):
                     self.exit_app()
                 return
+        self._close_settings()
         self.win.withdraw()
 
     def restore(self):

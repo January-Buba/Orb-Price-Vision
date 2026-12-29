@@ -3101,6 +3101,7 @@ class Overlay:
                 self._settings_win = None
         win = tk.Toplevel(self.root)
         self._settings_win = win
+        win.attributes("-toolwindow",True)
         win.title(self.local("Orb Price Vision — Keybind settings"))
         win.attributes("-topmost", True)
         win.configure(bg=theme.SIDE)
