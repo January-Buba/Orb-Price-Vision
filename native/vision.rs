@@ -12,6 +12,7 @@ struct Frame<'a> {
     w: usize,
     h: usize,
     p: &'a [u8],
+    stride: usize,
     refs: Vec<Ref>,
 }
 fn reference(id: &str, p: &[u8], gray: bool) -> Ref {
@@ -73,7 +74,7 @@ impl Frame<'_> {
         if i >= self.w || j >= self.h {
             return [0.; 3];
         }
-        std::array::from_fn(|k| self.p[4 * (j * self.w + i) + k] as f64)
+        std::array::from_fn(|k| self.p[self.stride * (j * self.w + i) + k] as f64)
     }
     fn find(&self, x: f64, y: f64, z: f64, radius: i32, step: f64, mode: u8) -> Hit {
         let mut best = Hit::default();
@@ -97,7 +98,7 @@ impl Frame<'_> {
                         let mut count = 0f32;
                         for yy in edge(cy, j)..edge(cy, j + 1) {
                             for xx in edge(cx, i)..edge(cx, i + 1) {
-                                let n = (yy * self.w + xx) * 4;
+                                let n = (yy * self.w + xx) * self.stride;
                                 for k in 0..3 {
                                     v[o + k] += self.p[n + k] as f32
                                 }
@@ -397,13 +398,14 @@ pub fn scan(s: &Value, p: &[u8]) -> Value {
     let w = s["w"].as_u64().unwrap() as usize;
     let h = s["h"].as_u64().unwrap() as usize;
     let ids = s["icons"].as_array().unwrap();
-    if w > 3200 || h > 1600 || w < 640 || h < 400 || p.len() != 4 * w * h + 1600 * ids.len() {
+    let stride = if s["rgb"] == true { 3 } else { 4 };
+    if w > 3200 || h > 1600 || w < 640 || h < 400 || p.len() != stride * w * h + 1600 * ids.len() {
         return Value::Null;
     }
     let mut refs = vec![];
     for (k, id) in ids.iter().enumerate() {
         let key = id.as_str().unwrap();
-        let data = &p[4 * w * h + k * 1600..];
+        let data = &p[stride * w * h + k * 1600..];
         refs.push(reference(key, data, false));
         if matches!(
             key,
@@ -426,7 +428,7 @@ pub fn scan(s: &Value, p: &[u8]) -> Value {
             refs.push(reference(key, data, true))
         }
     }
-    let img = Frame { w, h, p, refs };
+    let img = Frame { w, h, p, refs, stride };
     let height = h as f64;
     let mut sizes = vec![(height, 0.)];
     let wide = w as f64 * 9. / 16.;

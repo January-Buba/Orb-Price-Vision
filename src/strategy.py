@@ -1,5 +1,7 @@
-"""Run the bundled MIT planners offline. Only pass JSON and local RGBA pixels."""
+"""Run the bundled MIT planners offline. Only pass JSON and local RGB pixels."""
 import base64
+from threading import Lock
+from opv_metrics import measure
 import io
 import json
 from functools import lru_cache
@@ -17,14 +19,34 @@ def engine():
     return fn
 
 
+_lock = Lock()
+_cache = {}
+
+
 def execute(op,data,pixels=b""):
+    with measure(op) as status:
+        msg=json.dumps(dict(data,op=op),allow_nan=False).encode()
+        key=(msg,hash(pixels),len(pixels))
+        with _lock:
+            entry=_cache.get(op)
+        if entry and entry[0]==key:
+            status["hit"]=True
+            return json.loads(entry[1])
+        result=_run(op,msg,pixels)
+        parsed=json.loads(result)
+        if op in ("battle","temple","scan"):
+            with _lock:
+                _cache[op]=(key,result)
+        return parsed
+
+
+def _run(op,msg,pixels):
     import ctypes as c
-    msg=json.dumps(dict(data,op=op),allow_nan=False).encode()
     out=c.create_string_buffer(262144)
     n=engine()(msg,len(msg),pixels,len(pixels),out,len(out))
     if n<1:
         raise ValueError(f"{op} engine error {n}")
-    return json.loads(out[:n])
+    return out[:n]
 
 
 def battle(teams):
@@ -48,8 +70,11 @@ def marks():
 
 
 def scan(frame):
-    frame.thumbnail((3200,1600))
-    return execute("scan",dict(w=frame.width,h=frame.height,icons=list(icons())),frame.convert("RGBA").tobytes()+marks())
+    if frame.width>3200 or frame.height>1600:
+        frame=frame.copy()
+        frame.thumbnail((3200,1600))
+    if frame.mode!="RGB":frame=frame.convert("RGB")
+    return execute("scan",dict(w=frame.width,h=frame.height,icons=list(icons()),rgb=True),frame.tobytes()+marks())
 
 
 def route(seen):

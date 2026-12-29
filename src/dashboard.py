@@ -1357,13 +1357,20 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","2.7.1   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","2.8.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:
             line=row(box,padx=15,pady=7)
             label(line,title,10,theme.SOFT,side="left").config(width=22)
             label(line,str(text),10,theme.ACCENT,True,side="left")
+        from opv_metrics import summary
+        perf=row(self.main,theme.PANEL,pady=(0,8))
+        label(perf,t("Медиана / P95   ·   из кэша / всего (до 100 замеров)","Median / P95   ·   cached / total (last 100)"),10,theme.SOFT,padx=12,pady=4)
+        for key,title in [("battle",t("Армия","Army")),("temple",t("Маршрут","Route")),("scan",t("Храм","Temple")),("rewards",t("Награды","Rewards"))]:
+            line=row(perf,padx=12,pady=1)
+            label(line,title,10,theme.SOFT,side="left").config(width=14)
+            label(line,summary(key),10,theme.ACCENT,side="left")
         label(self.main,t("Как пользоваться","Getting started"),14,theme.INK,True,pady=8)
         text=t("Откройте PoE 2 в окне без рамки. В настройках укажите язык текста игры. Наведите мышь и нажмите клавишу оценки. Для сканирования откройте награды или тайник. Первый запуск загружает значки. Для чтения текста нужен компонент распознавания Windows на языке игры. Список клавиш доступен слева. F9 может конфликтовать с Exiled Exchange 2.",
                "Choose the game text language in Settings and use borderless mode. Hover and press the price key, or scan a stash or reward window. First scan downloads icons. Install Windows OCR for the selected language. See Hotkeys on the left. F9 may conflict with Exiled Exchange 2.")

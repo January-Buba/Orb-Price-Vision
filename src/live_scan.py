@@ -1,5 +1,6 @@
 """Foreground-only, input-triggered pricing for Ritual, Expedition and Runeshape."""
 import logging
+from opv_metrics import measure
 import re
 import threading
 import theme
@@ -163,6 +164,10 @@ class Analyzer:
         self.retry=0
 
     def analyze(self,img,client,ritual=True,runes=True,expedition=False):
+        with measure("rewards") as status:
+            return self._analyze(img,client,ritual,runes,expedition,status)
+
+    def _analyze(self,img,client,ritual,runes,expedition,status):
         price=client._cache
         if not price:
             return
@@ -186,6 +191,7 @@ class Analyzer:
         # Cache only the fingerprint and the recognised rows, never screen pixels.
         key=(kind,region,hash(img.crop(region).tobytes()),id(price),sc.OCR_LANGUAGE)
         if self.last and self.last[0]==key:
+            status['hit']=True
             return self.last[1]
         if kind!="runes":
             if not self.templates or self.templates[0]!=client.league:
