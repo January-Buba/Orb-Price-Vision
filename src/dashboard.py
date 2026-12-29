@@ -500,8 +500,9 @@ class Dashboard:
         self.quantity_field.config(highlightbackground=theme.FIELD if quantity else theme.ACCENT)
         snapshot=(values,self.base_currency,quantity)
         pause=self.tr("Пауза","Pause") if self.session.paused is None else self.tr("Продолжить","Resume")
-        if self.pause_button["text"]!=pause:
-            self.pause_button.config(text=pause)
+        state="disabled" if self.session.started is None else "normal"
+        if self.pause_button["text"]!=pause or self.pause_button["state"]!=state:
+            self.pause_button.config(text=pause,state=state)
         if self.exchange_snapshot==snapshot:
             return
         self.exchange_snapshot=snapshot

@@ -83,7 +83,7 @@ function App(){
  box('between',h('label',null,h('input',{value:qty,inputMode:'decimal',maxLength:10,onChange:e=>{if(/^\d*[.,]?\d*$/.test(e.target.value))type(e.target.value)}}),names[unit]),
  button('refresh',t('Обновить цены','Refresh prices'),'primary',null,s.busy||!s.online))),
  box('quick',button('clipboard',t('Предмет из буфера','Price clipboard')),button('exchange',t('Обмен','Exchange')),button('trade',t('Торговля','Trade')),button('panels',t('Окна и HUD','Windows & HUD'))),
- box('stats',box('stat',box('',h('small',null,t('Сессия','Session')),h('strong',null,s.session[0])),button('pause',s.paused?t('Продолжить','Resume'):t('Пауза','Pause'))),box('stat',box('',h('small',null,t('Карта','Map')),h('strong',null,s.session[1])),button('nextmap',t('Следующая','Next map')))),
+ box('stats',box('stat',box('',h('small',null,t('Сессия','Session')),h('strong',null,s.session[0])),button('pause',s.paused?t('Продолжить','Resume'):t('Пауза','Pause'),'',null,!s.running)),box('stat',box('',h('small',null,t('Карта','Map')),h('strong',null,s.session[1])),button('nextmap',t('Следующая','Next map'),'',null,!s.game))),
  h('h2',null,t('Инструменты','Tools')),
  box('tools',button('army',t('Расстановка армии','Army placement'),'tool',key(2)),button('temple',t('Маршрут Храма','Temple route'),'tool',key(3))),
  box('shortcuts',key(0),t('Оценка предмета','Price check'),key(1),t('Сканирование наград','Scan rewards'))))

@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import pytest
 import live_scan
+import game_log
 import map_watch
 import modules
 import overlay
@@ -43,7 +44,7 @@ def test_copied_item_goes_to_an_enabled_module(text,off,opens,prices):
 
 def test_disabled_scans_do_not_look_at_the_game():
     cfg=preferences.clean({"live_ritual":False,"live_runes":False,"map_mods":False,"map_area":[.7,.1,.2,.3]})
-    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg=cfg,ninja=SimpleNamespace(_cache=True),
+    app=SimpleNamespace(session=game_log.Session(),root=SimpleNamespace(after=lambda *a:1),cfg=cfg,ninja=SimpleNamespace(_cache=True),
                         _scanning=False,_stash_scanning=False,_busy=False)
     for module,scan in ((live_scan,live_scan.LiveScan(app)),(map_watch,map_watch.MapWatch(app))):
         with patch.object(module,"game_rect") as rect, patch.object(map_watch.desktop,"game_window",return_value=None):

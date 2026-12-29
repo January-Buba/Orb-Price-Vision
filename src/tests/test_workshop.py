@@ -43,6 +43,7 @@ def test_timer_pause():
     from unittest.mock import patch
     with patch.object(game_log.time,"monotonic",side_effect=[1,6,52,55]):
         session=game_log.Session()
+        session.reset()
         session.toggle_pause()
         assert session.values()[0]=="00:00:05"
         session.toggle_pause()

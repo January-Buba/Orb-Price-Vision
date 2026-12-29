@@ -436,6 +436,11 @@ class Vision(Dashboard,Overlay):
     def loot_new_map(self):
         if self._busy:
             return
+        if self.session.started is None:
+            # Manual tracking is still available when the game log is unavailable.
+            if not desktop.game_window():
+                return
+            self.session.reset()
         self.session.advance()
         self.changed()
         if hasattr(self,'watch'):

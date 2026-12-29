@@ -93,6 +93,9 @@ def test_session_automatic_without_mod_region(tmp_path):
          patch.object(game_log.desktop,"game_pid",return_value=18344), \
          patch.object(game_log.desktop,"game_window",return_value=5):
         assert tick(b"")=="—"
+        assert app.session.started is None
+        assert tick(login)=="—"
+        assert app.session.started is None
         assert tick(login+line("HideoutSacrifice",1))=="—"
         assert tick(line("MapHive",7))=="#1"
         assert tick(line("HideoutSacrifice",1)+line("MapHive",7))=="#1"
@@ -106,3 +109,9 @@ def test_session_automatic_without_mod_region(tmp_path):
         app.session.advance()
         assert tick(line("MapSump",101))=="#2"
         assert tick(line("MapSump",102))=="#3"
+        assert tick(login)=="—"
+        assert app.session.started is None
+        assert tick(line("MapHive",7))=="#1"
+        watch.poll_game(None)
+        assert app.session.started is None
+        assert app.session.values()==("00:00:00","—")

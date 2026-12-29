@@ -241,6 +241,8 @@ class MapWatch:
 
     def poll_game(self,hwnd):
         if not hwnd:
+            if self.app.session.started is not None:
+                self.app.session.stop()
             if self.log.hwnd:
                 self.log=game_log.AreaLog()
                 self.login_pending=True
@@ -249,6 +251,7 @@ class MapWatch:
         previous=(self.log.hwnd,self.log.generation)
         place=self.log.poll(hwnd)
         if previous!=(hwnd,self.log.generation):
+            self.app.session.stop()
             self.login_pending=True
         if self.login_pending and place:
             self.login_pending=False

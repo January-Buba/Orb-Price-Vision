@@ -34,6 +34,11 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
             for name,page in [("home",0),("market",1),("army",9),("temple",9),("settings",3),
                               ("labels",11),("modules",8),("appraisal",7),("deals",12),("maps",5),
                               ("diagnostics",4),("theme",6),("welcome",10),("home",0),("compact",0),("expand",0),("market",1)]:
+                if name=="temple" and "--capture" in sys.argv:
+                    import temple
+                    app.temple_draft=temple.empty()
+                    for index in (67,58,49,50,51,42,41,60):
+                        app.temple_draft["board"][index]="path"
                 cmd=preview.path/"0001.cmd"
                 print("Checking",name,flush=True)
                 cmd.write_text(name)
@@ -60,6 +65,19 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
                 until(lambda:app.tray is None and app.win.winfo_viewable())
                 assert app.preview is preview and preview.process.poll() is None and app.page==1
             print("Tray left click passed x3")
+            if "--capture" in sys.argv:
+                import ctypes as c
+                from ctypes import wintypes as w
+                stamp=time.monotonic()
+                until(lambda:time.monotonic()-stamp>1)
+                rect=w.RECT()
+                desktop.u.GetClientRect(preview.hwnd,c.byref(rect))
+                print("styles",hex(desktop.u.GetWindowLongW(preview.hwnd,-16)&0xffffffff),hex(desktop.u.GetWindowLongW(preview.hwnd,-20)&0xffffffff),rect.right,rect.bottom,preview.frame.winfo_width(),preview.frame.winfo_height())
+                x,y=app.win.winfo_rootx(),app.win.winfo_rooty()
+                im=ImageGrab.grab((x,y,x+preview.frame.winfo_width(),y+app.win.winfo_height()))
+                im.save(root/"build"/"qa-tray.png")
+                assert (rect.right,rect.bottom)==im.size
+                assert all(max(im.getpixel((x,y))[:3])<175 for x,y in [(2,im.height//2),(im.width-2,im.height//2),(im.width//2,im.height-2)])
         except Exception:
             print((Path(profile)/"vision.log").read_text(encoding="utf8")[-1300:])
             raise

@@ -124,14 +124,63 @@ def road_directions(board,exits,i):
     return mask
 
 
+def road_segments(x,y,size,mask):
+    """Join opposite exits through the centre and round right-angle bends."""
+    ends=[(x+dx*size,y+dy*size) for i,(dx,dy) in enumerate(DIRECTIONS) if mask&(1<<i)]
+    if not ends:
+        return [[(x-size*.64,y+size*.64),(x+size*.64,y-size*.64)]]
+    if len(ends)==1:
+        a,b=ends[0]
+        return [[(x+(x-a)*.36,y+(y-b)*.36),(a,b)]]
+    if len(ends)==2:
+        if mask in (5,10):
+            return [ends]
+        (a,b),(u,v)=ends
+        # Straight at cell boundaries, then a short quadratic bend.
+        line=[(a,b)]
+        for n in range(13):
+            t=n/12
+            line.append((x+.48*((1-t)**2*(a-x)+t*t*(u-x)),
+                         y+.48*((1-t)**2*(b-y)+t*t*(v-y))))
+        return [line+[(u,v)]]
+    return [[(x,y),end] for end in ends]
+
+
+def road_art(lines,width):
+    """Composite the full network one stroke layer at a time, then antialias."""
+    import math
+    from PIL import Image,ImageDraw,ImageColor
+    xs,ys=zip(*(p for line,_ in lines for p in line))
+    margin=math.ceil(width)+2
+    left,top=math.floor(min(xs))-margin,math.floor(min(ys))-margin
+    w,h=math.ceil(max(xs))-left+margin,math.ceil(max(ys))-top+margin
+    scale=4 if w*h<500000 else 2
+    image=Image.new("RGBA",(w*scale,h*scale))
+    draw=ImageDraw.Draw(image)
+    strokes=[([(round((x-left)*scale),round((y-top)*scale)) for x,y in line],color) for line,color in lines]
+    for ratio in (1.24,1,.62,.18):
+        radius=max(1,round(width*ratio*scale/2))
+        for points,color in strokes:
+            ink=theme.BG if ratio>1 else color
+            if ratio==.62:
+                ink=tuple(round(a*.68+b*.32) for a,b in zip(ImageColor.getrgb(theme.FIELD),ImageColor.getrgb(color)))
+            draw.line(points,fill=ink,width=2*radius+1,joint="curve")
+            for x,y in (points[0],points[-1]):
+                draw.ellipse((x-radius,y-radius,x+radius,y+radius),fill=ink)
+    return left,top,image.resize((w,h),Image.Resampling.LANCZOS)
+
+
+def paint_roads(c,lines,width):
+    if not lines:return
+    left,top,image=road_art(lines,width)
+    photo=ImageTk.PhotoImage(image,master=c)
+    item=c.create_image(left,top,anchor="nw",image=photo,tags="built_road")
+    if not hasattr(c,"road_images"):c.road_images={}
+    c.road_images[item]=photo
+
+
 def road(c,x,y,size,mask,color):
-    # A short paved segment distinguishes an isolated road from an empty target.
-    offsets=[(dx,dy) for i,(dx,dy) in enumerate(DIRECTIONS) if mask&(1<<i)]
-    if not offsets:offsets=[(-.65,.65),(.65,-.65)]
-    for width,ink in ((.36,theme.BG),(.27,color),(.12,theme.FIELD)):
-        for dx,dy in offsets:
-            c.create_line(x,y,x+dx*size,y+dy*size,fill=ink,width=max(1,size*width),
-                          capstyle="round",tags="built_road")
+    paint_roads(c,[(line,color) for line in road_segments(x,y,size,mask)],max(3,size*.61))
 
 
 def symbol(c,x,y,k,size,exits=15):
@@ -153,6 +202,7 @@ def draw(app,area,s,result):
     try:labels.draw([])
     finally:del labels.live_geometry
     c=labels.canvas
+    c.road_images={}
     scale=max(.68,h/1440)
     def tag(x,y,text,color,anchor="center"):
         item=c.create_text(x,y,text=text,fill=color,anchor=anchor,font=("Segoe UI",-round(18*scale),"bold"))
@@ -260,14 +310,21 @@ def page(tools):
             border=theme.MINT if best else theme.ACCENT if rank is not None or k else theme.SELECT
             c.create_polygon(x-radius,y,x,y-radius,x+radius,y,x,y+radius,outline=border,
                 fill=theme.SELECT if k or best else theme.BG,width=2 if best else 1,dash=(3,2) if rank is not None and not best else ())
-        # Paint roads after the cell backgrounds and before room icons.
+        # Extend each road slightly past the shared edge to avoid hairline seams.
+        lines=[]
+        c.road_images={}
+        hand.road_images={}
         for i,k in enumerate(current["kind"]):
             if k!="path":continue
             x,y=centers[i]
             mask=road_directions(current["kind"],s["exits"],i)
             if i==76:mask|=4
             if not mask and str(i) in s["exits"]:mask=s["exits"][str(i)]
-            road(c,x,y,d*.55,mask,theme.ACCENT if current["inside"][i] else theme.SOFT)
+            color=theme.ACCENT if current["inside"][i] else theme.SOFT
+            lines.extend((line,color) for line in road_segments(x,y,d*.535,mask))
+            if i==76:
+                lines.append(([(x-.5*d,y+.5*d),(x-.87*d,y+.87*d)],color))
+        paint_roads(c,lines,max(3,d*.39))
         for i,k in enumerate(current["kind"]):
             x,y=centers[i]
             rank=places.get(i)

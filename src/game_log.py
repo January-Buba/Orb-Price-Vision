@@ -24,10 +24,14 @@ LOGIN=re.compile(rb'^\S+ \S+ \d+ \w+ \[\w+ Client \d+\] Connected to [\w.-]*logi
 class Session:
     """Only this run. A portal back to an existing instance restores its number."""
     def __init__(self):
-        self.reset()
+        self.stop()
 
     def reset(self):
+        self.stop()
         self.started=time.monotonic()
+
+    def stop(self):
+        self.started=None
         self.paused=None
         self.maps={}
         self.number=0
@@ -35,6 +39,7 @@ class Session:
         self.count=0
 
     def advance(self):
+        if self.started is None:return
         self.count+=1
         self.number=self.count
         self.manual=True
@@ -49,6 +54,7 @@ class Session:
             self.number=self.maps[area]
 
     def toggle_pause(self):
+        if self.started is None:return
         if self.paused is None:
             self.paused=time.monotonic()
         else:
@@ -56,6 +62,7 @@ class Session:
             self.paused=None
 
     def values(self):
+        if self.started is None:return "00:00:00","—"
         now=time.monotonic() if self.paused is None else self.paused
         minutes,seconds=divmod(int(now-self.started),60)
         hours,minutes=divmod(minutes,60)

@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 from PIL import Image
+import game_log
 import map_watch
 import preferences
 
@@ -50,7 +51,7 @@ def test_only_the_marked_area_is_captured():
 
 
 def test_panel_does_not_depend_on_auto_scan():
-    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3],"map_mods":True},show_current=lambda:None,
+    app=SimpleNamespace(session=game_log.Session(),root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3],"map_mods":True},show_current=lambda:None,
                         _scanning=True,_stash_scanning=False)
     watch=map_watch.MapWatch(app)
     watch.results.put((0,{"crit":"85%"}))
@@ -73,7 +74,7 @@ def test_panel_stays_inside_the_game_window():
 
 
 def test_alt_shows_the_icon_that_drags_the_panel():
-    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3],"map_mods":True,"map_pos":[]},
+    app=SimpleNamespace(session=game_log.Session(),root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3],"map_mods":True,"map_pos":[]},
                         show_current=lambda:None,_scanning=True,_stash_scanning=False)
     watch=map_watch.MapWatch(app)
     area=(1,100,50,2000,1000)
@@ -108,7 +109,7 @@ def test_alt_shows_the_icon_that_drags_the_panel():
 
 
 def test_hidden_panel_keeps_reading():
-    app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3],"map_mods":True},show_current=lambda:None,
+    app=SimpleNamespace(session=game_log.Session(),root=SimpleNamespace(after=lambda *a:1),cfg={"map_area":[.7,.1,.2,.3],"map_mods":True},show_current=lambda:None,
                         _scanning=True,_stash_scanning=False)
     watch=map_watch.MapWatch(app)
     watch.toggle()

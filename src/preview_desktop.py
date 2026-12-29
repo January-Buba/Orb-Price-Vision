@@ -58,7 +58,7 @@ def snapshot(app):
                 items=len(n._cache.by_name) if n._cache else 0,
                 keys=[display_hotkey(app.hotkeys.get("hotkey_"+k,"")) if modules.key_works(app.cfg,"hotkey_"+k) else "—"
                       for k in ("price_check","scan","army","temple")],
-                session=list(app.session.values()),paused=app.session.paused is not None,
+                session=list(app.session.values()),running=app.session.started is not None,paused=app.session.paused is not None,
                 game=bool(app.last_state[-1]),page=current,commands=bool(getattr(app,"commands",None)),
                 update=getattr(app,"new_release",None), motion=app.cfg["motion"],
                 scale=app.cfg["ui_scale"]/100,
