@@ -72,30 +72,40 @@ def card_reader(img,gray):
 
 def fortress(groups):
     for xs,y,b,p in groups:
-        if any(abs(u[0]-xs[0]-4.54*p)<.09*p and abs(v-y)<=2 for u,v,_,_ in groups):
-            return xs,y,b,p
+        paired=any(abs(u[0]-xs[0]-4.54*p)<.09*p and abs(v-y)<=2 for u,v,_,_ in groups)
+        # With fewer than eight reserves the right grid is incomplete.
+        commanders=sum(abs(u[0]-xs[0])<=2 and abs((v-y)/p-n*2.22)<.08
+                       for n in (1,2,3) for u,v,_,_ in groups)
+        if paired or commanders>=2:return xs,y,b,p
 
 
-def reserve(img):
+def reserve(img,groups=None,strict=False):
     gray=np.asarray(img.convert("L"))
-    groups=list(grids(gray))
+    if groups is None:groups=list(grids(gray))
     left=fortress(groups)
     if not left:return None
     cols,y,b,p=left
-    xs=next(u for u,v,_,_ in groups if abs(u[0]-cols[0]-4.54*p)<.09*p and abs(v-y)<=2)
+    xs=next((u for u,v,_,_ in groups if abs(u[0]-cols[0]-4.54*p)<.09*p and abs(v-y)<=2),
+            [round(x+4.54*p) for x in cols])
+    if xs[-1]+.45*p>img.width:return None
     read=card_reader(img,gray)
     roster={}
     for row in range(y,img.height-round(.17*p),b-y):
         for x in xs:
             unit=read(x,row,p)
+            if strict:
+                # Reject partially read stacks rather than replacing a known roster.
+                rim=gray[row,x-round(.115*p):x+round(.115*p)]
+                if unit and (not unit.count or unit.troop["id"] in roster):return None
+                if not unit and (rim>120).mean()>.75:return None
             if unit and unit.count:
                 roster[unit.troop["id"]]=unit.count
     return roster if roster else None
 
 
-def scan(img):
+def scan(img,groups=None):
     gray=np.asarray(img.convert("L"))
-    groups=list(grids(gray))
+    if groups is None:groups=list(grids(gray))
     if len(groups)<2 or fortress(groups):return
     card=card_reader(img,gray)
     def read(group):
@@ -114,3 +124,18 @@ def scan(img):
     r,g,blue=np.asarray(img.crop(box).convert("RGB"),int).T
     siege=((r>130)&(r>=g)&(g>.65*r)&(r-blue>35)).mean()>.035
     return (mine,foes[4:]+foes[:4]),6 if siege else None,(round(xs[-1]+.42*p),round(y-1.22*p))
+
+
+def visible(area,teams,grab):
+    """Check the four pale plaque rims above enemy counts in a single narrow strip."""
+    _,ox,oy,_,_=area
+    cards=teams[1][4:8]
+    pitch=(cards[-1].x-cards[0].x)/3
+    radius=max(3,round(.12*pitch))
+    left=cards[0].x-radius
+    y=oy+cards[0].y
+    strip=grab(bbox=(ox+left,y,ox+cards[-1].x+radius,y+2),
+               all_screens=True,include_layered_windows=False)
+    gray=np.asarray(strip.convert("L"))
+    edge=(gray[0]>120)&(gray[1]<55)
+    return sum(edge[c.x-left-radius:c.x-left+radius].mean()>.75 for c in cards)>=3

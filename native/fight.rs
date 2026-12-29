@@ -483,11 +483,15 @@ pub fn plan(s: &Value) -> Value {
     let evaluate=|order: [usize;8]| {
         let army=deploy(order);
         let mut health_lost=[0.;8];
+        let mut wiped=[0.;8];
         let (mut wins,mut won_loss,mut total_loss,mut held)=(0.,0.,0.,0.);
         for rule in &proof {
             let (win,loss,_,health)=fight([army,b],rule);
             total_loss+=loss;
-            for i in 0..8 { health_lost[i]+=health[i]; }
+            for i in 0..8 {
+                health_lost[i]+=health[i];
+                if health[i]>=1. { wiped[i]+=1.; }
+            }
             if win {
                 wins+=1.;
                 won_loss+=loss;
@@ -495,7 +499,7 @@ pub fn plan(s: &Value) -> Value {
             }
         }
         let n=proof.len() as f64;
-        (order,wins/n,if wins>0. {won_loss/wins} else {total_loss/n},held/n,health_lost.map(|x|x/n))
+        (order,wins/n,if wins>0. {won_loss/wins} else {total_loss/n},held/n,health_lost.map(|x|x/n),wiped.map(|x|x/n))
     };
     let mut results: Vec<_> = candidates.iter().copied().map(evaluate).collect();
     results.sort_by(|x,y| y.1.total_cmp(&x.1).then(x.2.total_cmp(&y.2)));
@@ -538,25 +542,33 @@ pub fn plan(s: &Value) -> Value {
         if current.0!=winner.0 {modes.push(("reserve",current));}
     }
     modes.push(("cards",reference));
-    for (mode,(order,win,lost,guard_win,health_lost)) in modes {
+    for (mode,(order,win,lost,guard_win,health_lost,wiped)) in modes {
         let own=deploy(order);
-        let first = (0..8)
+        // Measure the effect of removing each enemy under the same 40 rules.
+        let baseline=chance(own,b,search.iter().chain(proof.iter().take(26)));
+        let mut impact: Vec<_> = (0..8)
             .filter(|&i| b[i].n > 0.)
             .map(|i| {
                 let mut enemy = b;
                 enemy[i] = Unit::default();
                 (i,chance(own, enemy, search.iter().chain(proof.iter().take(26))))
             })
-            .max_by(|a, b| a.1 .0.total_cmp(&b.1 .0).then(b.1 .1.total_cmp(&a.1 .1)))
-            .map(|x| x.0);
+            .collect();
+        impact.sort_by(|x,y|y.1.0.total_cmp(&x.1.0).then(x.1.1.total_cmp(&y.1.1)));
+        let first=impact.first().map(|x|x.0);
+        let threats:Vec<_>=impact.iter()
+            .filter(|(_,r)|r.0>baseline.0 || (r.0==baseline.0 && r.1+0.001<baseline.1))
+            .take(2)
+            .map(|(slot,r)|json!({"slot":slot,"gain":r.0-baseline.0,"saved":baseline.1-r.1}))
+            .collect();
         let mut visible=order.map(|i|i as i32);
         if let Some(slot)=siege { visible[slot]=-2; }
         plans.push(json!({"mode":mode,"order":visible,"win":win,"lost":lost,"first":first,
-            "guard_win":siege.map(|_|guard_win),"health_lost":health_lost}));
+            "wiped":wiped,"threats":threats,"guard_win":siege.map(|_|guard_win),"health_lost":health_lost}));
     }
     let mut summary=plans[0].clone();
     summary["played"]=json!(trials+known.len()*search.len()+results.len()*proof.len()
-        +plans.len()*b.iter().filter(|u|u.n>0.).count()*40);
+        +plans.len()*(1+b.iter().filter(|u|u.n>0.).count())*40);
     summary["samples"]=json!(proof.len());
     summary["candidates"]=json!(results.len());
     summary["plans"]=json!(plans);

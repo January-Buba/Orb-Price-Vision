@@ -208,6 +208,45 @@ def targets(foes,center):
              median(dy)+(457 if i<4 else 565.5)+240*(i%4)) for i in range(8)]
 
 
+@lru_cache(maxsize=128)
+def portrait(key,size):
+    from PIL import ImageDraw
+    troops,data=templates()
+    index=next((i for i,troop in enumerate(troops) if troop["id"]==key),None)
+    if index is None:return
+    start=12000+len(troops)*28*16*3+index*28*28*3
+    rgb=np.frombuffer(data,np.uint8,28*28*3,start).reshape(28,28,3)*17
+    image=Image.fromarray(rgb).resize((size,size),Image.Resampling.LANCZOS)
+    mask=Image.new("L",image.size)
+    ImageDraw.Draw(mask).ellipse((0,0,size-1,size-1),fill=255)
+    image.putalpha(mask)
+    return image
+
+
+def advice(t,teams,plan):
+    """Compare direct opponents on the most exposed lane, at equal power."""
+    own,foes=teams
+    slots=[i for i,j in enumerate(plan["order"]) if j>=0]
+    if not slots:return ""
+    i=max(slots,key=lambda i:(plan["wiped"][i],plan["health_lost"][i]))
+    if plan["health_lost"][i]<.01:
+        return t("Значимых потерь в модели нет","No significant simulated losses")
+    unit=own[plan["order"][i]]
+    enemy=foes[i%4]
+    budget=min(9999,unit.count*unit.troop["p"])
+    rows=workshop.counters(enemy.troop,enemy.count,budget)
+    def name(u):return t(workshop.russian().get(u["id"],u["n"]),u["n"])
+    tip=t("Усилить №","Reinforce #")+str(i+1)+" · "+name(unit.troop)
+    current=next((a/b for u,n,a,b in rows if u==unit.troop),None)
+    if rows and current and rows[0][2]/rows[0][3]<current:
+        tip+=t(" · против "," · vs ")+name(enemy.troop)+t(" попробуйте "," try ")+name(rows[0][0])
+    return tip
+
+
+def comparison(t,plan):
+    return plan_title(t,plan["mode"])+f"   {plan['win']:.0%}  /  {plan['lost']:.0%}"
+
+
 def draw(app,area,teams,order,stats=None,anchor=None,view=None):
     _,ox,oy,width,height=area
     labels=view or app.labels
@@ -218,6 +257,7 @@ def draw(app,area,teams,order,stats=None,anchor=None,view=None):
         del labels.live_geometry
     c=labels.canvas
     c.delete("all")
+    c.army_images=[]
     k=height/1440
     t=app.tr
     own,foes=teams
@@ -227,6 +267,14 @@ def draw(app,area,teams,order,stats=None,anchor=None,view=None):
         l,u,r,b=c.bbox(item)
         box=c.create_rectangle(l-7*k,u-3*k,r+7*k,b+3*k,fill=theme.BG,outline=color,width=max(1,round(k)))
         c.tag_lower(box,item)
+    for rank,threat in enumerate((stats or {}).get("threats",[]),1):
+        target=foes[threat["slot"]]
+        color=theme.ACCENT if rank==1 else theme.VIOLET
+        if anchor:
+            pitch=foes[1].x-foes[0].x
+            badge((target.x-.33*pitch)/k,(target.y-.51*pitch)/k,"!"+str(rank),color,15)
+        else:
+            badge(target.x+30,target.y+109,t("Угроза ","Threat ")+str(rank),color,16)
     if anchor:
         x,y=anchor
         text=(t("Победы в модели","Simulated wins")+f"  {stats['win']:.0%}" if stats else
@@ -266,7 +314,17 @@ def draw(app,area,teams,order,stats=None,anchor=None,view=None):
             name=t("Резерв · ","Reserve · ")+name
             color=theme.VIOLET
         x,y=places[i]
+        from PIL import ImageTk
+        image=portrait(unit.troop["id"],max(24,round(46*k)))
+        if image is not None:
+            c.army_images.append(ImageTk.PhotoImage(image,master=c))
+            c.create_image(round(k*x),round(k*(y-36)),image=c.army_images[-1])
         badge(x,y,f"{i+1}   {name}  ×{unit.count or '?'}",color,16)
+        if stats and "wiped" in stats:
+            loss=stats["health_lost"][i]
+            risk=stats["wiped"][i]
+            badge(x,y+29,t("ОЗ −","HP −")+f"{loss:.0%}"+t(" · гибель "," · wipe ")+f"{risk:.0%}",
+                  theme.VIOLET if risk>=.5 else theme.SOFT,14)
     n,m=sum(map(bool,own[:8])),sum(map(bool,foes))
     badge(30,40,t("Расстановка","Formation")+f"    {n}/8  ·  {m}/8",theme.ACCENT,22,"w")
     badge(30,84,t("1–4  Передний ряд     5–8  Задний ряд","1–4  Front     5–8  Back"),theme.INK,17,"w")
@@ -277,9 +335,15 @@ def draw(app,area,teams,order,stats=None,anchor=None,view=None):
         if stats.get("mode"):
             detail=guard_text(t,stats) if stats.get("guard_win") is not None else t("модель, не гарантия","model only")
             badge(30,162,plan_title(t,stats["mode"])+"  ·  "+detail,theme.VIOLET,16,"w")
-        if stats.get("first") is not None:
-            target=foes[stats["first"]]
-            badge(target.x+30,target.y+109,t("Приоритет","Focus"),theme.ACCENT,16)
+        plans=stats.get("plans",[])
+        if plans:
+            badge(30,288,t("План · победы / потери мощи","Plan · wins / power lost"),theme.SOFT,16,"w")
+            for j,p in enumerate(plans):
+                badge(30,325+j*35,comparison(t,p),theme.MINT if stats["mode"]==p["mode"] else theme.INK,16,"w")
+        if "wiped" in stats:
+            tip=advice(t,teams,stats)
+            for j,part in enumerate(tip.split(" · ",1)):
+                badge(30,525+j*32,part,theme.ACCENT,15,"w")
     elif n<8 or m<8 or unknown:
         badge(30,125,t("Расчёт по видимым отрядам","Visible stacks only"),theme.SOFT,16,"w")
     if unknown:
@@ -344,7 +408,7 @@ def controls(app,area,temple_mode,teams=None,stats=None):
                 selector.index=(selector.index+1)%len(choices)
                 plan=choices[selector.index]
                 selector.config(text=plan_title(t,plan["mode"])+"  ↻")
-                draw(app,area,teams,plan["order"],plan)
+                draw(app,area,teams,plan["order"],dict(plan,plans=choices))
             selector=button(win,plan_title(t,choices[0]["mode"])+"  ↻",switch)
             selector.config(width=18)
             selector.index=0
@@ -426,6 +490,7 @@ def request(app,temple_mode=False):
             app.last_deployment=(teams,order,stats)
             draw(app,area,teams,order,stats,anchor)
             if anchor:
+                app.live.watch_mission(area,teams,manual=True)
                 app.root.after(150,tick)
                 return
         controls(app,area,temple_mode,teams,stats)

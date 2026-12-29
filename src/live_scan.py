@@ -21,7 +21,7 @@ import price_floor
 
 INTERVAL=.35
 def automatic(cfg):
-    return any(cfg.get(key,False) for key in ("auto_ritual","auto_expedition","auto_mission"))
+    return any(cfg.get(key,False) for key in ("auto_ritual","auto_expedition","auto_mission","auto_reserve"))
 
 
 def expedition_panel(img):
@@ -356,6 +356,8 @@ class LiveScan:
         self.busy=False
         self.shown=None
         self.missed=False
+        self.candidate=None
+        self.monitor=None
         self.epoch=0
         self.area=None
         self.knob=Knob(app.root,self.rect,self.move_to,self.keep)
@@ -379,13 +381,38 @@ class LiveScan:
         self.app.cfg["ritual_pos" if self.shown and self.shown[1] else "expedition_pos"]=[round((x-ox)/w,4),round((y-oy)/h,4)]
         preferences.save(self.app.cfg)
 
+    def watch_mission(self,area,teams,manual=False):
+        import mission
+        if self.monitor:self.monitor.set()
+        self.area=area
+        stop=self.monitor=threading.Event()
+        def dismiss():
+            if self.monitor is stop:
+                if manual:self.app.hide()
+                else:self.pause()
+        def check():
+            while not stop.is_set():
+                try:
+                    if game_rect()!=area or not mission.visible(area,teams,ImageGrab.grab):
+                        break
+                except Exception:
+                    logging.exception("Mission visibility")
+                    break
+                stop.wait(.12)
+            if not stop.is_set():self.app.root.after(0,dismiss)
+        threading.Thread(target=check,daemon=True,name="opv-map-watch").start()
+
     def clear(self):
+        if self.monitor:
+            self.monitor.set()
+            self.monitor=None
         self.knob.hide()
         if self.shown is not None:
             self.view.hide()
             self.shown=None
 
     def pause(self):
+        self.candidate=None
         self.click=None
         self.request=None
         self.epoch+=1
@@ -398,7 +425,7 @@ class LiveScan:
     def on_click(self,x,y,left):
         # Mouse hook thread. Never wait for Tk or run image recognition here.
         cfg=self.app.cfg
-        if not (self.shown or self.busy or self.request or self.click or getattr(self.app,"_scan_token",None)
+        if not (self.monitor or getattr(self.app,"_army_reading",False) or self.shown or self.busy or self.request or self.click or getattr(self.app,"_scan_token",None)
                 or automatic(cfg)):
             return
         if desktop.game_active():
@@ -408,6 +435,14 @@ class LiveScan:
         app=self.app
         x,y,left,when=self.click
         self.click=None
+        if (self.monitor or getattr(app,"_army_reading",False)) and getattr(app,"_army_job",None) and not getattr(app,"_temple_job",None):
+            app.hide()
+            return
+        if self.monitor:
+            self.pause()
+            if left and area and not desktop.alt_held() and automatic(app.cfg):
+                self.request=(self.epoch,area,when+INTERVAL)
+            return
         if not area or desktop.alt_held():return
         _,ox,oy,w,h=area
         if not (ox<=x<ox+w and oy<=y<oy+h):return
@@ -433,9 +468,12 @@ class LiveScan:
                 with self.lock:
                     if mission_cfg is not None:
                         import mission,army_field
-                        found=mission.scan(img)
+                        groups=list(mission.grids(np.asarray(img.convert("L"))))
+                        found=mission.scan(img,groups) if mission_cfg.get("auto_mission") else None
                         if found:
                             result=("mission",army_field.calculate(*found,True,mission_cfg))
+                        elif mission_cfg.get("auto_reserve") and mission.fortress(groups):
+                            result=("reserve",mission.reserve(img,groups,strict=True))
                     if not result and (ritual or expedition) and client._cache:
                         result=self.reader.analyze(img.convert("RGB"),client,ritual,runes=expedition,expedition=expedition)
         except Exception:
@@ -477,7 +515,7 @@ class LiveScan:
         self.token=app.root.after(125,self.tick)
         manual=getattr(app,"_scan_token",None)
         enabled=app.cfg["live_ritual"] or app.cfg["live_runes"] or automatic(app.cfg)
-        area=game_rect() if manual or app.cfg.get("auto_mission") or (enabled and app.ninja._cache) else None
+        area=game_rect() if manual or self.monitor or getattr(app,"_army_reading",False) or app.cfg.get("auto_mission") or app.cfg.get("auto_reserve") or (enabled and app.ninja._cache) else None
         if area!=self.area:
             old=self.area
             self.area=area
@@ -496,17 +534,28 @@ class LiveScan:
                 cfg=app.cfg
                 ritual=cfg.get("auto_ritual",False)
                 expedition=cfg.get("auto_expedition",False)
-                if (ritual or expedition or cfg.get("auto_mission")) and not (getattr(app,"_army_job",None) or getattr(app,"_trade_view",None) or app.root.winfo_ismapped()):
+                if automatic(cfg) and not (getattr(app,"_army_job",None) or getattr(app,"_trade_view",None) or app.root.winfo_ismapped()):
                     if self.shown and self.knob.grip:
                         self.request=(self.epoch,area,now+.4)
                         return
                     self.busy=True
-                    self.thread=threading.Thread(target=self.work,args=(area,epoch,app.ninja,ritual,expedition,dict(cfg) if cfg.get("auto_mission") else None),daemon=True)
+                    self.thread=threading.Thread(target=self.work,args=(area,epoch,app.ninja,ritual,expedition,dict(cfg) if cfg.get("auto_mission") or cfg.get("auto_reserve") else None),daemon=True)
                     self.thread.start()
         if not self.pending.empty():
             epoch,result=self.pending.get()
             self.busy=False
             if area and epoch==self.epoch:
+                if result and result[0]=="reserve":
+                    self.clear()
+                    if not app.cfg.get("auto_reserve"):return
+                    pool=result[1]
+                    if pool and pool==self.candidate and pool!=app.cfg.get("army_reserve"):
+                        app.cfg["army_reserve"]=pool
+                        preferences.save(app.cfg)
+                    self.candidate=pool
+                    self.request=(self.epoch,area,time.monotonic()+1.5)
+                    return
+                self.candidate=None
                 if not result:
                     self.clear()
                 elif result[0]=="mission":
@@ -517,6 +566,7 @@ class LiveScan:
                         self.view.table=None
                         app.last_deployment=(teams,order,stats)
                         army_field.draw(app,area,teams,order,stats,anchor,self.view)
+                        self.watch_mission(area,teams)
                         self.shown=result
                     if not self.request:self.request=(self.epoch,area,time.monotonic()+1.5)
                     return

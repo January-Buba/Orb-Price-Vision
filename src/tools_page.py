@@ -64,6 +64,10 @@ class Tools:
         choices=row(self.body,pady=5)
         buttons=[]
         summary=label(self.body,"",10,theme.MINT,True,pady=6)
+        board=tk.Canvas(self.body,bg=theme.BG,height=112,highlightthickness=0)
+        board.pack(fill="x")
+        tip=label(self.body,"",10,theme.ACCENT,pady=3)
+        tip.config(wraplength=735)
         columns=[(t("Линия","Lane"),65),(t("Спереди","Front"),190),
                  (t("Сзади","Back"),190),(t("Противник","Enemy"),210)]
         if stats:columns.append((t("Потери ОЗ","HP loss"),110))
@@ -78,6 +82,26 @@ class Tools:
             table.delete(*table.get_children())
             own,enemy=teams
             placement=plan["order"] if plan else order
+            board.delete("all")
+            board.images=[]
+            for pos,index in enumerate(placement):
+                x,y=pos%4*188,pos//4*56
+                color=theme.ACCENT if pos<4 else theme.MINT
+                board.create_rectangle(x,y,x+184,y+52,fill=theme.PANEL,outline=theme.SELECT)
+                if index<0:
+                    caption=t("Орудие","Siege") if index==army_field.SIEGE else "—"
+                    board.create_text(x+12,y+25,text=f"№{pos+1}   {caption}",fill=theme.VIOLET,anchor="w")
+                    continue
+                troop=own[index]
+                image=army_field.portrait(troop.troop["id"],40)
+                if image is not None:
+                    board.images.append(ImageTk.PhotoImage(image,master=board))
+                    board.create_image(x+24,y+26,image=board.images[-1])
+                board.create_text(x+50,y+15,text=f"№{pos+1}    ×{troop.count or '?'}",fill=color,anchor="w",font=("Segoe UI",10,"bold"))
+                if plan:
+                    risk=plan["wiped"][pos]
+                    board.create_text(x+50,y+36,text=t("Гибель ","Wipe ")+f"{risk:.0%}",anchor="w",
+                                      fill=theme.VIOLET if risk>=.5 else theme.SOFT)
             def stack(i):
                 index=placement[i]
                 if index==army_field.SIEGE:return t("Осадное орудие","Siege engine")
@@ -87,22 +111,25 @@ class Tools:
                 detail=t("К порядку карт","Compared with card order")+f"  {delta*100:+.1f} "+t("п.п.","pp")
                 if plan.get("guard_win") is not None:
                     detail+="   ·   "+army_field.guard_text(t,plan)
-                else:
-                    detail+=t("   ·   Приоритет ","   ·   Focus ")+unit(enemy[plan["first"]])
+                threats=plan.get("threats",[])
+                if threats:
+                    detail+=t("   ·   Угрозы ","   ·   Threats ")+", ".join("№"+str(v["slot"]+1) for v in threats)
                 summary.config(text=detail)
+                tip.config(text=army_field.advice(t,teams,plan))
             for i in range(4):
-                rivals=" / ".join(unit(enemy[j]) for j in (i,i+4))
+                danger={v["slot"] for v in plan.get("threats",[])} if plan else set()
+                rivals=" / ".join(("! " if j in danger else "")+unit(enemy[j]) for j in (i,i+4))
                 values=[f"{i+1} / {i+5}",stack(i),stack(i+4),rivals]
                 if plan:
                     values.append(" / ".join(f"{plan['health_lost'][j]:.0%}" if placement[j]>=0 else "—"
                                              for j in (i,i+4)))
                 table.insert("","end",values=values,
-                    tags=("active",) if plan and plan["first"]%4==i else ())
+                    tags=("active",) if i in danger or i+4 in danger else ())
         if stats:
-            self.hint(t("Потери ОЗ отрядов спереди и сзади усреднены по всем боям.",
-                        "Front and back troop HP loss averages all trials."))
+            self.hint(t("ОЗ — средние потери. Гибель — доля боёв с полной потерей отряда. Совет основан на дуэли.",
+                        "HP loss is averaged. Wipe is the share of trials with total loss. Advice uses a duel."))
             for p in stats["plans"]:
-                text=army_field.plan_title(t,p["mode"])+f'   {p["win"]:.0%} / {p["lost"]:.0%}'
+                text=army_field.comparison(t,p)
                 buttons.append(button(choices,text,lambda p=p:show(p)))
                 if len(stats["plans"])>4:buttons[-1].config(padx=4,font=("Segoe UI",9))
             self.hint(t("Победы / потери мощи в победах. При нуле побед показаны средние потери во всех сценариях.",
@@ -116,6 +143,14 @@ class Tools:
         head=row(self.body,pady=4)
         button(head,t("‹ Армия","‹ Army"),lambda:self.open(0))
         label(head,t("Войска в резерве","Reserve troops"),12,theme.VIOLET,True,side="left")
+        detect=tk.BooleanVar(value=cfg.get("auto_reserve",False))
+        def sync():
+            cfg["auto_reserve"]=detect.get()
+            preferences.save(cfg)
+            if hasattr(self.app,"live"):self.app.live.pause()
+        tk.Checkbutton(head,text=t("Автообновление после клика в крепости","Auto-update after fortress click"),
+            variable=detect,command=sync,bg=theme.BG,fg=theme.INK,activeforeground=theme.ACCENT,
+            activebackground=theme.BG,selectcolor=theme.FIELD,font=("Segoe UI",10)).pack(side="right")
         key=display_hotkey(self.app.hotkeys["hotkey_army"])
         self.hint(t(f"{key} в крепости заменяет список по правой панели. Проверьте числа перед расчётом.",
                     f"{key} in the fortress replaces the list from the right panel. Verify counts before planning."))
