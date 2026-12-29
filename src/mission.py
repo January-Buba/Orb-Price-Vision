@@ -48,10 +48,7 @@ def grids(gray):
                     break
 
 
-def scan(img):
-    gray=np.asarray(img.convert("L"))
-    groups=list(grids(gray))
-    if len(groups)<2:return
+def card_reader(img,gray):
     troops,data=templates()
     refs=np.frombuffer(data[12000:12000+len(troops)*28*16*3],np.uint8).reshape(-1,16,28,3)
     v,u=np.indices((16,28))
@@ -59,22 +56,52 @@ def scan(img):
     refs=refs[:,mask].reshape(len(troops),-1).astype(float)
     refs-=refs.mean(1,keepdims=True)
     refs/=np.maximum(1,np.linalg.norm(refs,axis=1,keepdims=True))
+    def card(x,row,p):
+        width=round(.933*p)
+        crop=img.crop((x-width//2,row-round(.62*width),x+width//2,row-round(.05*width)))
+        vec=np.asarray(crop.convert("RGB").resize((28,16)))[mask].flatten().astype(float)
+        vec-=vec.mean()
+        scores=refs@vec/max(1,np.linalg.norm(vec))
+        second,best=np.argsort(scores)[-2:]
+        if scores[best]<.68 or scores[best]-scores[second]<.055:return
+        radius=round(.155*p)
+        count=number(gray[row+2:row+round(.162*p),x-radius:x+radius+1])
+        return Stack(troops[best],x,row,count)
+    return card
+
+
+def fortress(groups):
+    for xs,y,b,p in groups:
+        if any(abs(u[0]-xs[0]-4.54*p)<.09*p and abs(v-y)<=2 for u,v,_,_ in groups):
+            return xs,y,b,p
+
+
+def reserve(img):
+    gray=np.asarray(img.convert("L"))
+    groups=list(grids(gray))
+    left=fortress(groups)
+    if not left:return None
+    cols,y,b,p=left
+    xs=next(u for u,v,_,_ in groups if abs(u[0]-cols[0]-4.54*p)<.09*p and abs(v-y)<=2)
+    read=card_reader(img,gray)
+    roster={}
+    for row in range(y,img.height-round(.17*p),b-y):
+        for x in xs:
+            unit=read(x,row,p)
+            if unit and unit.count:
+                roster[unit.troop["id"]]=unit.count
+    return roster if roster else None
+
+
+def scan(img):
+    gray=np.asarray(img.convert("L"))
+    groups=list(grids(gray))
+    if len(groups)<2 or fortress(groups):return
+    card=card_reader(img,gray)
     def read(group):
         xs,y,b,p=group
-        cards=[]
-        width=round(.933*p)
-        for row in (y,b):
-            for x in xs:
-                crop=img.crop((x-width//2,row-round(.62*width),x+width//2,row-round(.05*width)))
-                vec=np.asarray(crop.convert("RGB").resize((28,16)))[mask].flatten().astype(float)
-                vec-=vec.mean()
-                scores=refs@vec/max(1,np.linalg.norm(vec))
-                second,best=np.argsort(scores)[-2:]
-                if scores[best]<.68 or scores[best]-scores[second]<.055:return
-                radius=round(.155*p)
-                count=number(gray[row+2:row+round(.162*p),x-radius:x+radius+1])
-                cards.append(Stack(troops[best],x,row,count))
-        return cards
+        cards=[card(x,row,p) for row in (y,b) for x in xs]
+        return cards if all(cards) else None
     enemy=min(groups,key=lambda g:g[1])
     own=max(groups,key=lambda g:g[1])
     xs,y,b,p=enemy

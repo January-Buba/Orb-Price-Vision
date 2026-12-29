@@ -21,7 +21,7 @@ import price_floor
 
 INTERVAL=.35
 def automatic(cfg):
-    return any(cfg.get(key,False) for key in ("auto_ritual","auto_expedition"))
+    return any(cfg.get(key,False) for key in ("auto_ritual","auto_expedition","auto_mission"))
 
 
 def expedition_panel(img):
@@ -223,6 +223,7 @@ class Analyzer:
 def visual_key(result):
     if not result:
         return None
+    if result[0]=="mission":return result
     kind,grid,slots,rates=result
     return (kind,tuple(sorted((m["name"],m["count"],m["total"],m["rect"],
                               m.get("estimate",False)) for m in slots)),
@@ -231,7 +232,7 @@ def visual_key(result):
 
 def only_lost(new,old):
     """Same window, nothing new or changed, but some items are gone."""
-    if not old or new[0]!=old[0]:
+    if not old or new[0]=="mission" or new[0]!=old[0]:
         return False
     new,old=(set(visual_key(r)[1]) for r in (new,old))
     return new<old
@@ -420,7 +421,7 @@ class LiveScan:
         if left and automatic(app.cfg):
             self.request=(self.epoch,area,when+INTERVAL)
 
-    def work(self,area,epoch,client,ritual,expedition):
+    def work(self,area,epoch,client,ritual,expedition,mission_cfg=None):
         result=None
         try:
             if game_rect()!=area or epoch!=self.epoch:return
@@ -430,7 +431,13 @@ class LiveScan:
                 img=ImageGrab.grab(bbox=box,all_screens=True,include_layered_windows=False)
             if game_rect()==area and epoch==self.epoch:
                 with self.lock:
-                    result=self.reader.analyze(img.convert("RGB"),client,ritual,runes=expedition,expedition=expedition)
+                    if mission_cfg is not None:
+                        import mission,army_field
+                        found=mission.scan(img)
+                        if found:
+                            result=("mission",army_field.calculate(*found,True,mission_cfg))
+                    if not result and (ritual or expedition) and client._cache:
+                        result=self.reader.analyze(img.convert("RGB"),client,ritual,runes=expedition,expedition=expedition)
         except Exception:
             logging.exception("Reward window recognition")
         finally:
@@ -470,7 +477,7 @@ class LiveScan:
         self.token=app.root.after(125,self.tick)
         manual=getattr(app,"_scan_token",None)
         enabled=app.cfg["live_ritual"] or app.cfg["live_runes"] or automatic(app.cfg)
-        area=game_rect() if manual or (enabled and app.ninja._cache) else None
+        area=game_rect() if manual or app.cfg.get("auto_mission") or (enabled and app.ninja._cache) else None
         if area!=self.area:
             old=self.area
             self.area=area
@@ -489,12 +496,12 @@ class LiveScan:
                 cfg=app.cfg
                 ritual=cfg.get("auto_ritual",False)
                 expedition=cfg.get("auto_expedition",False)
-                if (ritual or expedition) and not (getattr(app,"_army_job",None) or getattr(app,"_trade_view",None) or app.root.winfo_ismapped()):
+                if (ritual or expedition or cfg.get("auto_mission")) and not (getattr(app,"_army_job",None) or getattr(app,"_trade_view",None) or app.root.winfo_ismapped()):
                     if self.shown and self.knob.grip:
                         self.request=(self.epoch,area,now+.4)
                         return
                     self.busy=True
-                    self.thread=threading.Thread(target=self.work,args=(area,epoch,app.ninja,ritual,expedition),daemon=True)
+                    self.thread=threading.Thread(target=self.work,args=(area,epoch,app.ninja,ritual,expedition,dict(cfg) if cfg.get("auto_mission") else None),daemon=True)
                     self.thread.start()
         if not self.pending.empty():
             epoch,result=self.pending.get()
@@ -502,6 +509,17 @@ class LiveScan:
             if area and epoch==self.epoch:
                 if not result:
                     self.clear()
+                elif result[0]=="mission":
+                    if not app.cfg.get("auto_mission"):return
+                    if result!=self.shown:
+                        import army_field
+                        teams,order,stats,anchor=result[1]
+                        self.view.table=None
+                        app.last_deployment=(teams,order,stats)
+                        army_field.draw(app,area,teams,order,stats,anchor,self.view)
+                        self.shown=result
+                    if not self.request:self.request=(self.epoch,area,time.monotonic()+1.5)
+                    return
                 elif result is self.shown or visual_key(result)==visual_key(self.shown):
                     self.missed=False
                 elif self.knob.grip:

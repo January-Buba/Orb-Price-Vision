@@ -3,6 +3,7 @@ use super::*;
 use std::collections::HashMap;
 #[derive(Clone, Copy, Default)]
 struct Unit {
+    engine: bool,
     n: f64,
     hp: f64,
     p: f64,
@@ -82,6 +83,7 @@ impl Unit {
         }
         let mask = |k| (0..3).fold(0u8, |a, i| a | ((contains(k, FLAGS[23 + i]) as u8) << i));
         Unit {
+            engine:false,
             traits,
             kind,
             weak: mask("weak"),
@@ -165,7 +167,7 @@ fn fight(a: [Side; 2], r: &Rules) -> (bool, f64, f64, [f64;8]) {
             }
             let next = |k| (0..8).any(|j| beside(i, j) && own[j].has(k));
             let mut h = u.hp;
-            let mut d = u.hit * r.pace[u.seed];
+            let mut d = if u.engine {u.hit} else {u.hit * r.pace[u.seed]};
             if u.has(0) {
                 d *= 2.
             }
@@ -343,11 +345,11 @@ fn fight(a: [Side; 2], r: &Rules) -> (bool, f64, f64, [f64;8]) {
                 }
             }
         }
-        if fell && now.iter().any(|row| row.iter().all(|&x| x == 0.)) {
+        if fell && (now.iter().any(|row| row.iter().all(|&x| x == 0.)) || (0..8).any(|i|a[0][i].engine && now[0][i]<=0.)) {
             break;
         }
     }
-    let win = now[1].iter().all(|&x| x == 0.) && now[0].iter().any(|&x| x > 0.);
+    let win = now[1].iter().all(|&x| x == 0.) && now[0].iter().any(|&x| x > 0.) && !(0..8).any(|i|a[0][i].engine && now[0][i]<=0.);
     let cost = a[0].iter().map(|u| u.cost()).sum::<f64>().max(1.);
     let depletion: [f64;8] = std::array::from_fn(|i| {
         if full[0][i] > 0. { (1. - now[0][i] / full[0][i]).clamp(0.,1.) } else { 0. }
@@ -383,10 +385,21 @@ pub fn plan(s: &Value) -> Value {
     // Keep an eight-card permutation. Swapping with the reserved slot
     // changes which troop stays in reserve, never the siege position.
     let siege = s["siege"].as_u64().filter(|v| (4..8).contains(v)).map(|v| v as usize);
+    let engine = match (siege,s["engine"]["hp"].as_f64(),s["engine"]["damage"].as_f64()) {
+        (Some(_),Some(hp),Some(hit)) if hp>0. && hp<=1e9 && (0.0..=1e9).contains(&hit) =>
+            Some(Unit{engine:true,n:1.,hp,hit,ranged:true,..Unit::default()}),
+        _=>None,
+    };
+    let mut roster=a.to_vec();
+    if let Some(extra)=s["reserve"].as_array() {
+        for (i,x) in extra.iter().take(32).enumerate() {
+            roster.push(Unit::parse(x,i%8));
+        }
+    }
     let deploy = |order: [usize; 8]| {
-        let mut army = order.map(|i| a[i]);
+        let mut army = order.map(|i| roster[i]);
         if let Some(slot) = siege {
-            army[slot] = Unit::default();
+            army[slot] = engine.unwrap_or_default();
         }
         army
     };
@@ -473,7 +486,7 @@ pub fn plan(s: &Value) -> Value {
     candidates.extend(ranked.into_iter().take(6));
     candidates.sort();
     candidates.dedup();
-    let mut results: Vec<_> = candidates.iter().map(|&order| {
+    let evaluate=|order: [usize;8]| {
         let army=deploy(order);
         let mut health_lost=[0.;8];
         let (mut wins,mut won_loss,mut total_loss,mut held)=(0.,0.,0.,0.);
@@ -484,14 +497,13 @@ pub fn plan(s: &Value) -> Value {
             if win {
                 wins+=1.;
                 won_loss+=loss;
-                // Guard survival is observable in the model. The engine
-                // itself has no known HP or damage profile.
                 if siege.is_some_and(|s| army[s-4].n>0. && health[s-4]<1.) { held+=1.; }
             }
         }
         let n=proof.len() as f64;
         (order,wins/n,if wins>0. {won_loss/wins} else {total_loss/n},held/n,health_lost.map(|x|x/n))
-    }).collect();
+    };
+    let mut results: Vec<_> = candidates.iter().copied().map(evaluate).collect();
     results.sort_by(|x,y| y.1.total_cmp(&x.1).then(x.2.total_cmp(&y.2)));
     let winner=results[0];
     let safe=*results.iter().filter(|x| x.1+0.05>=winner.1 && x.1>0.)
@@ -503,6 +515,33 @@ pub fn plan(s: &Value) -> Value {
         let protected=*results.iter().max_by(|x,y|x.3.total_cmp(&y.3)
             .then(x.1.total_cmp(&y.1)).then(y.2.total_cmp(&x.2))).unwrap();
         modes.push(("guard",protected));
+    }
+    let mut trials=0;
+    if roster.len()>8 {
+        // Screen each swap with the same short sample, verify improvements on all trials.
+        let mut current=winner;
+        for extra in 8..roster.len() {
+            let mut choice=current;
+            let mut swaps=Vec::new();
+            for slot in 0..8 {
+                if Some(slot)==siege {continue;}
+                let mut order=current.0;
+                order[slot]=extra;
+                let (win,loss)=chance(deploy(order),b,search.iter());
+                swaps.push((order,win,loss));
+                trials+=search.len();
+            }
+            swaps.sort_by(|x,y|y.1.total_cmp(&x.1).then(x.2.total_cmp(&y.2)));
+            for (order,_,_) in swaps.into_iter().take(2) {
+                let candidate=evaluate(order);
+                trials+=proof.len();
+                if candidate.1>choice.1 || (candidate.1==choice.1 && candidate.2+0.001<choice.2) {
+                    choice=candidate;
+                }
+            }
+            current=choice;
+        }
+        if current.0!=winner.0 {modes.push(("reserve",current));}
     }
     modes.push(("cards",reference));
     for (mode,(order,win,lost,guard_win,health_lost)) in modes {
@@ -519,10 +558,11 @@ pub fn plan(s: &Value) -> Value {
         let mut visible=order.map(|i|i as i32);
         if let Some(slot)=siege { visible[slot]=-2; }
         plans.push(json!({"mode":mode,"order":visible,"win":win,"lost":lost,"first":first,
+            "engine_loss":siege.filter(|_|engine.is_some()).map(|slot|health_lost[slot]),
             "guard_win":siege.map(|_|guard_win),"health_lost":health_lost}));
     }
     let mut summary=plans[0].clone();
-    summary["played"]=json!(known.len()*search.len()+results.len()*proof.len()
+    summary["played"]=json!(trials+known.len()*search.len()+results.len()*proof.len()
         +plans.len()*b.iter().filter(|u|u.n>0.).count()*40);
     summary["samples"]=json!(proof.len());
     summary["candidates"]=json!(results.len());

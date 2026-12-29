@@ -227,6 +227,9 @@ def draw(app,area,s,result):
     tag(left,26*scale,objective(app.tr,s,result),theme.ACCENT,"w")
     if result["steps"] and not s["unclear"] and not s["unsure"]:
         tag(left,(33+43*(len(result["steps"])+1))*scale,reason(app.tr,result["steps"][0],s.get("goal","rush")),theme.VIOLET,"w")
+        if result.get("future"):
+            preview=" → ".join(map(cell,result["future"][:4]))
+            tag(left,(33+43*(len(result["steps"])+2))*scale,app.tr("Прогноз · ","Preview · ")+preview,theme.VIOLET,"w")
     for j,step in enumerate(result["steps"],1):
         cy=(33+j*43)*scale
         card=s["hand"][step["n"]]
@@ -323,6 +326,9 @@ def page(tools):
             border=theme.MINT if best else theme.ACCENT if rank is not None or k else theme.SELECT
             c.create_polygon(x-radius,y,x,y-radius,x+radius,y,x,y+radius,outline=border,
                 fill=theme.SELECT if k or best else theme.BG,width=2 if best else 1,dash=(3,2) if rank is not None and not best else ())
+        if current.get("future") and not editing and not s["unclear"] and not s["unsure"]:
+            route=[current["steps"][-1]["i"],*current["future"]]
+            c.create_line(*(v for i in route for v in centers[i]),fill=theme.VIOLET,width=2,dash=(4,4))
         # Extend each road slightly past the shared edge to avoid hairline seams.
         lines=[]
         c.road_images={}
@@ -411,6 +417,9 @@ def page(tools):
             line(t("Порядок для всей руки","Plan for all cards"),True)
             for j,a in enumerate(current["steps"],1):
                 line(f'{j}   {cell(a["i"])}   {name(t,a["k"])}   ·   №{a["n"]+1}')
+            if current.get("future") and not s["unclear"] and not s["unsure"]:
+                line(t("Пунктир · прогноз для будущих карт","Dashed line · future cards preview"),True)
+                line(" → ".join(map(cell,current["future"][:6])))
         if s["goal"]=="rush":
             for aim in current["steps"][-1].get("progress",[]) if current["steps"] else []:
                 left=aim["after"]

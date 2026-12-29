@@ -68,3 +68,28 @@ def test_snake_turns_at_edge():
     assert [s["i"] for s in result["steps"]]==[75,74,73,72,63,54]
     assert temple.next_goal("money")=="snake"
     assert temple.next_goal("snake")=="rush"
+
+
+def test_future_snake():
+    state=temple.empty()
+    state.update(hand=[{"k":"path"}]*6)
+    assert not strategy.route(state)["future"]
+    state["goal"]="snake"
+    result=strategy.route(state)
+    path=[76]+[step["i"] for step in result["steps"]]
+    assert len(result["future"])==18
+    for i in result["future"]:
+        assert i not in path
+        assert [j for j in path if abs(j//9-i//9)+abs(j%9-i%9)==1]==[path[-1]]
+        path.append(i)
+
+
+def test_reserve_and_engine():
+    side=[army_field.Stack(u,0,0,100) for u in list(workshop.data()["troops"])[:8]]
+    reserve=[army_field.Stack(side[0].troop,0,0,1500)]
+    result=strategy.battle([side,side[::-1]],6,reserve,dict(hp=500,damage=20))
+    for plan in result["plans"]:
+        assert plan["order"][6]==-2
+        assert 0<=plan["engine_loss"]<=1
+        assert all(-2<=n<=8 for n in plan["order"])
+    assert strategy.battle([side,side],6)["plans"][0]["engine_loss"] is None

@@ -44,3 +44,22 @@ def test_windows(scale,want):
     assert cfg["ui_scale"]==want
     assert cfg["pinned"]==["army"] and cfg["panel_alpha"]=={"army":75}
     assert cfg["temple_pos"]==[.1,.9] and cfg["army_pos"]==[]
+
+
+@pytest.mark.parametrize("rarity",["Rare","Magic"])
+def test_offline_affixes(tmp_path,monkeypatch,rarity):
+    import affix_prices as prices
+    import storage
+    monkeypatch.setattr(storage,"HOME",tmp_path)
+    item=replace(ITEM,rarity=rarity)
+    rows=[replace(Q,listing_seller=i,price=f"{i} chaos") for i in [10,12,17]]
+    prices.record("L",item,rows[:2]*3+[replace(rows[2],price="1 div")])
+    assert not prices.estimate("L",item)
+    prices.record("L",item,rows+[rows[0],replace(Q,listing_seller=None)])
+    band,unit,stamp,mods=prices.estimate("L",item)
+    assert (unit,band.used,band.minimum,band.middle,band.average)==("chaos",3,10,12,13)
+    assert not prices.estimate("Other",item)
+    assert not prices.estimate("L",replace(item,corrupted=True))
+    assert "Doom Song" not in (tmp_path/"affix-prices.json").read_text()
+    monkeypatch.setattr(prices.time,"time",lambda:stamp+8*86400)
+    assert not prices.estimate("L",item)

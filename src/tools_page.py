@@ -81,7 +81,7 @@ class Tools:
             def stack(i):
                 index=placement[i]
                 if index==army_field.SIEGE:return t("Осадное орудие","Siege engine")
-                return unit(own[index]) if index>=0 else "—"
+                return (("+ " if index>=8 else "")+unit(own[index])) if index>=0 else "—"
             if plan:
                 delta=plan["win"]-stats["plans"][-1]["win"]
                 detail=t("К порядку карт","Compared with card order")+f"  {delta*100:+.1f} "+t("п.п.","pp")
@@ -99,14 +99,98 @@ class Tools:
                 table.insert("","end",values=values,
                     tags=("active",) if plan and plan["first"]%4==i else ())
         if stats:
-            self.hint(t("Потери ОЗ спереди / сзади усреднены по всем боям. Прочность орудия не моделируется.",
+            if stats.get("engine_loss") is not None:
+                self.hint(t("Сценарий осады с заданными ОЗ и уроном. Потери ОЗ усреднены по всем боям.","Custom siege HP and damage. HP loss averages all trials."))
+            else:
+                self.hint(t("Потери ОЗ спереди / сзади усреднены по всем боям. Прочность орудия не моделируется.",
                         "Front / back HP loss averages all trials. Siege engine durability is not simulated."))
             for p in stats["plans"]:
                 text=army_field.plan_title(t,p["mode"])+f'   {p["win"]:.0%} / {p["lost"]:.0%}'
                 buttons.append(button(choices,text,lambda p=p:show(p)))
+                if len(stats["plans"])>4:buttons[-1].config(padx=4,font=("Segoe UI",9))
             self.hint(t("Победы / потери мощи в победах. При нуле побед показаны средние потери во всех сценариях.",
                         "Wins / power lost in wins. With no wins, losses cover all trials."))
         show(stats["plans"][0] if stats else None)
+
+    def reserve(self):
+        import preferences
+        t,cfg=self.t,self.app.cfg
+        for child in self.body.winfo_children():child.destroy()
+        head=row(self.body,pady=4)
+        button(head,t("‹ Армия","‹ Army"),lambda:self.open(0))
+        label(head,t("Войска в резерве","Reserve troops"),12,theme.VIOLET,True,side="left")
+        key=display_hotkey(self.app.hotkeys["hotkey_army"])
+        self.hint(t(f"{key} в крепости заменяет список по правой панели. Проверьте числа перед расчётом.",
+                    f"{key} in the fortress replaces the list from the right panel. Verify counts before planning."))
+        troops=sorted(w.data()["troops"],key=lambda u:t(w.russian().get(u["id"],u["n"]),u["n"]))
+        names=[t(w.russian().get(u["id"],u["n"]),u["n"]) for u in troops]
+        bar=row(self.body)
+        pick=ttk.Combobox(bar,state="readonly",values=names,width=29)
+        pick.pack(side="left")
+        pick.current(0)
+        count=tk.StringVar(value="1")
+        field(bar,count,6)
+        model=cfg.get("siege_model",{})
+        engine=row(self.body,pady=6)
+        hp=tk.StringVar(value=str(model.get("hp","")))
+        hit=tk.StringVar(value=str(model.get("damage","")))
+        for caption,var in [(t("ОЗ орудия","Engine HP"),hp),(t("Урон за ход","Damage per turn"),hit)]:
+            label(engine,caption,side="left",padx=4)
+            field(engine,var,8)
+        note=label(self.body,"",10,theme.MINT,True,pady=4)
+        self.hint(t("Сценарий осады · гибель орудия означает поражение. Без заданных параметров учитывается только прикрытие.",
+                    "Siege scenario · losing the engine means defeat. Without parameters only the guard is tracked.")).config(wraplength=730)
+        tree=self.grid([(t("Отряд","Unit"),400),(t("Количество","Count"),120)])
+        pool=dict(cfg.get("army_reserve",{}))
+        def refresh():
+            tree.delete(*tree.get_children())
+            for i,u in enumerate(troops):
+                if u["id"] in pool:tree.insert("","end",iid=str(i),values=(names[i],pool[u["id"]]))
+            note.config(text=t("Отрядов","Stacks")+f" · {len(pool)}/32")
+        def select(e):
+            if tree.selection():
+                i=int(tree.selection()[0])
+                pick.current(i)
+                count.set(str(pool[troops[i]["id"]]))
+        tree.bind("<<TreeviewSelect>>",select)
+        def save():
+            cfg["army_reserve"]=dict(pool)
+            preferences.save(cfg)
+            refresh()
+        def add():
+            uid=troops[pick.current()]["id"]
+            if not count.get().isascii() or not count.get().isdigit() or len(count.get())>4 or not int(count.get()) or (len(pool)>=32 and uid not in pool):
+                note.config(text=t("Количество 1–9999, до 32 отрядов","Count 1–9999, up to 32 stacks"))
+                return
+            pool[uid]=int(count.get())
+            save()
+        def remove():
+            pool.pop(troops[pick.current()]["id"],None)
+            save()
+        def reset():
+            pool.clear()
+            save()
+        def apply_model(clear=False):
+            if clear:
+                hp.set("")
+                hit.set("")
+                cfg["siege_model"]={}
+            else:
+                try:
+                    h,d=(float(x.get().replace(",",".")) for x in (hp,hit))
+                    if not (0<h<=1e9 and 0<=d<=1e9):raise ValueError
+                except ValueError:
+                    note.config(text=t("Введите ОЗ больше нуля и неотрицательный урон","Enter positive HP and nonnegative damage"))
+                    return
+                cfg["siege_model"]=dict(hp=h,damage=d)
+            save()
+            note.config(text=t("Сохранено · повторите скан","Saved · scan again"))
+        button(bar,t("Записать","Set"),add,True)
+        button(bar,t("Убрать","Remove"),remove)
+        button(bar,t("Очистить","Clear"),reset)
+        button(engine,t("Включить сценарий","Enable scenario"),apply_model,True)
+        button(engine,t("Выключить","Disable"),lambda:apply_model(True))
+        refresh()
 
     def army(self):
         t=self.t
@@ -124,6 +208,16 @@ class Tools:
         tk.Checkbutton(self.body,text=t("Автоматически моделировать бой после каждого скана","Simulate combat automatically after each scan"),
             variable=auto,command=toggle,bg=theme.BG,fg=theme.INK,activeforeground=theme.ACCENT,activebackground=theme.BG,
             selectcolor=theme.FIELD,font=("Segoe UI",10)).pack(anchor="w",pady=(0,8))
+        switches=row(self.body,pady=(0,5))
+        button(switches,t("Резерв и осада","Reserves and siege"),self.reserve,True)
+        detect=tk.BooleanVar(value=self.app.cfg.get("auto_mission",False))
+        def detection():
+            self.app.cfg["auto_mission"]=detect.get()
+            preferences.save(self.app.cfg)
+            if hasattr(self.app,"live"):self.app.live.pause()
+        tk.Checkbutton(switches,text=t("Прогноз после клика по карте без F7","Forecast on map click without F7"),
+            variable=detect,command=detection,bg=theme.BG,fg=theme.INK,activeforeground=theme.ACCENT,
+            activebackground=theme.BG,selectcolor=theme.FIELD,font=("Segoe UI",10)).pack(side="left")
         troops=sorted(w.data()["troops"],key=troop_name)
         names=[troop_name(a) for a in troops]
         self.hint(t("Выберите противника или выделите один портрет на снимке. Сравнение при равном темпе атак.",

@@ -338,6 +338,33 @@ impl Rules {
             })
             .sum()
     }
+    // Future cards are unknown. Trace available space, never invent a legal hand.
+    fn runway(&self, v:&View, tip:usize) -> Vec<usize> {
+        let mut beam=vec![(0usize,tip,Vec::new())];
+        let mut longest=vec![];
+        for _ in 0..18 {
+            let mut next=Vec::new();
+            for (quality,last,path) in beam {
+                for &(i,_) in &self.near[last] {
+                    if v.a.b[i]!=0 || path.contains(&i) ||
+                        self.near[i].iter().any(|&(j,_)| j!=last && (v.a.b[j]!=0 || path.contains(&j))) {
+                        continue;
+                    }
+                    let mut line=path.clone();
+                    line.push(i);
+                    let edge=matches!(i%9,0|8) || matches!(i/9,0|8);
+                    let straight=path.len()>=2 && path[path.len()-2]+i==2*last;
+                    next.push((quality+usize::from(edge)+2*usize::from(straight),i,line));
+                }
+            }
+            if next.is_empty(){break;}
+            next.sort_by_key(|row|std::cmp::Reverse(row.0));
+            next.truncate(12);
+            longest=next[0].2.clone();
+            beam=next;
+        }
+        longest
+    }
     fn score(&self, v: &View, w: &View, i: usize, c: Card, rest: &[Card]) -> f64 {
         let r = &self.r[c.k];
         let rush = self.goal == "rush";
@@ -553,6 +580,7 @@ pub fn plan(s: &Value) -> Value {
         .collect();
     let mut beams = vec![(0f64, v.clone(), hand.clone(), Vec::<(Card,usize)>::new())];
     let mut best = vec![];
+    let mut future=Vec::new();
     let mut choices = vec![vec![]; 6];
     let mut valid = vec![Vec::<usize>::new(); 6];
     for depth in 0..hand.len() {
@@ -615,7 +643,18 @@ pub fn plan(s: &Value) -> Value {
         if beams.is_empty() {
             break;
         }
-        best = beams[0].3.clone()
+        if r.goal=="snake" {
+            let mut highest=f64::NEG_INFINITY;
+            for (score,view,_,line) in &beams {
+                let route=r.runway(view,line.last().unwrap().1);
+                let total=score+4.*route.len() as f64;
+                if total>highest {
+                    highest=total;
+                    future=route;
+                    best=line.clone();
+                }
+            }
+        } else {best = beams[0].3.clone()}
     }
     // Keep the side-panel recommendation aligned with the best multi-card line.
     if r.goal=="snake" {
@@ -671,5 +710,5 @@ pub fn plan(s: &Value) -> Value {
         steps.push(json!({"progress":progress,"k":r.name(c.k),"n":c.n,"i":i,"tier":z.t[i],"ups":ups,"before":r.bonus(&w),"after":r.bonus(&z)}));
         w = z
     }
-    json!({"choices":choices,"more":board.more.to_vec(),"steps":steps,"aims":aims,"valid":valid,"tier":v.t.to_vec(),"inside":v.inside.to_vec(),"kind":v.kind.iter().map(|&k|r.name(k)).collect::<Vec<_>>(),"bonus":r.bonus(&v)})
+    json!({"future":future,"choices":choices,"more":board.more.to_vec(),"steps":steps,"aims":aims,"valid":valid,"tier":v.t.to_vec(),"inside":v.inside.to_vec(),"kind":v.kind.iter().map(|&k|r.name(k)).collect::<Vec<_>>(),"bonus":r.bonus(&v)})
 }

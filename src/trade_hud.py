@@ -7,6 +7,7 @@ import tkinter as tk
 from queue import SimpleQueue
 import theme
 import market_history
+import affix_prices
 import rare_advisor
 import price_watch
 import trade_search as trade
@@ -234,7 +235,7 @@ class TradeHUD:
             try:
                 key=market_history.series(self.league,trade.search_query(self.item,minimums,self.exact,**options))
             except ValueError:
-                return
+                key=None
         saved=market_history.latest(key)
         for unit,stamp,median,count,*extra in saved:
             date=time.strftime("%d.%m %H:%M",time.localtime(stamp))
@@ -242,6 +243,18 @@ class TradeHUD:
             band=trade.MarketRange(median,median,median,count,0,median,median,0,*extra)
             self.valuation(band,lambda v:f"{v:.4g} {unit}")
         if saved:return
+        similar=affix_prices.estimate(self.league,self.item)
+        if similar:
+            band,unit,stamp,mods=similar
+            date=time.strftime("%d.%m %H:%M",time.localtime(stamp))
+            scope=t("класс","class") if self.item.rarity=="Magic" else t("база","base")
+            self.label(self.results,t("Офлайн · похожие свойства","Offline · similar rolls")+
+                       f" · {scope} · {date} · {band.used}",theme.VIOLET,padx=6)
+            self.valuation(band,lambda v:f"{v:.4g} {unit}")
+            for m in mods:
+                line=trade.translated_stat(m.line,m.key) if self.ru and m.key.startswith("explicit.") else m.line
+                self.label(self.results,"≈ "+line[:60],theme.SOFT,padx=6)
+            return
         if self.prices and self.item.rarity in ("Unique","Gem","Currency"):
             price=self.prices.lookup(self.item.market_name)
             if price:
@@ -956,13 +969,14 @@ class TradeHUD:
             except ValueError:
                 self.history_key=None
         key=self.history_key
+        league,item=self.league,self.item
         self.pending=True
         self.notice=t("Поиск предложений…","Searching listings…")
         self.home()
         queue=SimpleQueue()
         def run():
             try:
-                result=market.find(self.league,self.item,minimums,self.exact,**options)
+                result=market.find(league,item,minimums,self.exact,**options)
                 batch,cached=result
                 if key and batch and not more and not cached:
                     try:
@@ -971,6 +985,7 @@ class TradeHUD:
                             groups.setdefault(q.price.split()[1],[]).append(q)
                         bands=[(unit,price_bands(rows,{})[0][0]) for unit,rows in groups.items()]
                         market_history.record(key,bands)
+                        affix_prices.record(league,item,batch)
                     except Exception:
                         import logging
                         logging.warning("Could not save market history")

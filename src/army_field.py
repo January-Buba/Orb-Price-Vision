@@ -102,7 +102,7 @@ def siege_position(img):
     return 6
 
 
-def analyse(frame,auto):
+def analyse(frame,auto,cfg=None):
     import strategy,mission
     teams=scan(frame)
     anchor=None
@@ -122,8 +122,19 @@ def analyse(frame,auto):
         result=mission.scan(frame)
         if not result:return None,None,None,None
         teams,siege,anchor=result
+    return calculate(teams,siege,anchor,auto,cfg)
+
+
+def calculate(teams,siege,anchor,auto,cfg=None):
+    import strategy
     if (auto or anchor) and all(s and s.count for s in sum(teams,[])):
-        stats=strategy.battle(teams,siege)
+        cfg=cfg or {}
+        pool=cfg.get("army_reserve",{})
+        reserve=[Stack(u,0,0,pool[u["id"]]) for u in workshop.data()["troops"]
+                 if type(pool.get(u["id"])) is int and 0<pool[u["id"]]<=9999][:32]
+        stats=strategy.battle(teams,siege,reserve,cfg.get("siege_model"))
+        if reserve:
+            teams=(teams[0]+reserve,teams[1])
         return teams,stats["order"],stats,anchor
     return teams,plan(*teams,siege),None,anchor
 
@@ -197,9 +208,9 @@ def targets(foes,center):
              median(dy)+(457 if i<4 else 565.5)+240*(i%4)) for i in range(8)]
 
 
-def draw(app,area,teams,order,stats=None,anchor=None):
+def draw(app,area,teams,order,stats=None,anchor=None,view=None):
     _,ox,oy,width,height=area
-    labels=app.labels
+    labels=view or app.labels
     labels.live_geometry=ox,oy,width,height
     try:
         labels.draw([])
@@ -221,16 +232,28 @@ def draw(app,area,teams,order,stats=None,anchor=None):
         text=(t("Победы в модели","Simulated wins")+f"  {stats['win']:.0%}" if stats else
               t("Проверьте численность","Check counts"))
         if SIEGE in order:text+=t("  ·  Орудие №7","  ·  Siege #7")
+        if stats and stats.get("engine_loss") is not None:text+=t(" · сценарий"," · scenario")
         badge(x/k,y/k,text,theme.MINT if stats else theme.SOFT,17,"w")
         if stats and stats.get("guard_win") is not None:
             badge(x/k,y/k+34,guard_text(t,stats),theme.VIOLET,16,"w")
+        if stats:
+            pick=next((p for p in stats.get("plans",[]) if p["mode"]=="reserve"),None)
+            if pick:
+                badge(x/k,y/k+68,t("С резервом","With reserves")+f"  {pick['win']:.0%}",theme.ACCENT,16,"w")
+                incoming=[own[j] for j in pick["order"] if j>=8]
+                outgoing=[own[stats["order"][slot]] for slot,j in enumerate(pick["order"]) if j>=8]
+                for n,(old,new) in enumerate(zip(outgoing,incoming)):
+                    def caption(u):
+                        return t(workshop.russian().get(u.troop["id"],u.troop["n"]),u.troop["n"])+f" ×{u.count}"
+                    badge(x/k,y/k+102+32*n,caption(old)+" → "+caption(new),theme.INK,14,"w")
         return
     places=targets(foes,width/k/2)
     if SIEGE in order:
         index=order.index(SIEGE)
         badge(*places[index],f"{index+1}   "+t("Осадное орудие","Siege engine"),theme.VIOLET,18)
         badge(70,1094,str(index+1),theme.VIOLET,22)
-        for j,unit in enumerate(own):
+    if SIEGE in order or any(i>=8 for i in order):
+        for j,unit in enumerate(own[:8]):
             if unit and j not in order:
                 badge(unit.x+60,unit.y+20,t("Запас","Reserve"),theme.SOFT,16)
     for i,source in enumerate(order):
@@ -239,10 +262,13 @@ def draw(app,area,teams,order,stats=None,anchor=None):
         color=theme.ACCENT if i<4 else theme.MINT
         name=t(workshop.russian()[unit.troop["id"]],unit.troop["n"])
         if len(name)>19: name=name[:18]+"…"
-        badge(unit.x+20,unit.y+20,str(i+1),color,22)
+        if source<8:badge(unit.x+20,unit.y+20,str(i+1),color,22)
+        else:
+            name=t("Резерв · ","Reserve · ")+name
+            color=theme.VIOLET
         x,y=places[i]
         badge(x,y,f"{i+1}   {name}  ×{unit.count or '?'}",color,16)
-    n,m=sum(map(bool,own)),sum(map(bool,foes))
+    n,m=sum(map(bool,own[:8])),sum(map(bool,foes))
     badge(30,40,t("Расстановка","Formation")+f"    {n}/8  ·  {m}/8",theme.ACCENT,22,"w")
     badge(30,84,t("1–4  Передний ряд     5–8  Задний ряд","1–4  Front     5–8  Back"),theme.INK,17,"w")
     unknown=any(s and s.count is None for s in own+foes)
@@ -262,11 +288,14 @@ def draw(app,area,teams,order,stats=None,anchor=None):
 
 
 def guard_text(t,stats):
+    if stats.get("engine_loss") is not None:
+        return t("Сценарий · потери ОЗ орудия","Scenario · engine HP loss")+f"  {stats['engine_loss']:.0%}"
     return t("Победы с уцелевшим отрядом №3","Wins with slot 3 surviving")+f"  {stats['guard_win']:.0%}"
 
 
 def plan_title(t,mode):
     return {"win":t("К победе","Win rate"),"save":t("Беречь армию","Limit losses"),
+            "reserve":t("С резервом","Reserves"),
             "guard":t("Прикрытие","Guard"),
             "cards":t("Как на картах","Card order")}[mode]
 
@@ -364,7 +393,7 @@ def request(app,temple_mode=False):
             app.hide()
             return
         app.root.after(150,tick)
-    def finish(teams,order,stats,error,anchor):
+    def finish(teams,order,stats,error,anchor,pool):
         app._army_reading=False
         if app._army_job is not token:return
         if game_rect()!=area:
@@ -373,6 +402,15 @@ def request(app,temple_mode=False):
         if error:
             app.hide()
             app.show("Orb Price Vision",app.tr("Ошибка расчёта. См. vision.log.","Calculation failed. See vision.log."),auto_hide=True)
+            return
+        if pool:
+            import preferences
+            app.cfg["army_reserve"]=pool
+            preferences.save(app.cfg)
+            app.hide()
+            app.show(app.tr("Войска в резерве","Reserve troops"),
+                     app.tr("Распознано отрядов","Stacks recognised")+f" · {len(pool)}"+
+                     app.tr("  ·  Проверьте в разделе «Армия»","  ·  Review in Army"),auto_hide=True)
             return
         if not teams:
             if temple_mode:
@@ -396,7 +434,7 @@ def request(app,temple_mode=False):
         controls(app,area,temple_mode,teams,stats)
         app.root.after(150,tick)
     def worker():
-        teams=order=stats=anchor=None
+        teams=order=stats=anchor=pool=None
         error=False
         try:
             if app._army_job is token and game_rect()==area:
@@ -412,11 +450,14 @@ def request(app,temple_mode=False):
                             temple.configure(app,teams)
                             order=strategy.route(teams)
                     else:
-                        teams,order,stats,anchor=analyse(frame,app.cfg["army_auto"])
+                        import mission
+                        pool=mission.reserve(frame)
+                        if not pool:
+                            teams,order,stats,anchor=analyse(frame,app.cfg["army_auto"],app.cfg)
         except Exception:
             error=True
             logging.exception("Temple analysis" if temple_mode else "Army analysis")
-        app.root.after(0,lambda:finish(teams,order,stats,error,anchor))
+        app.root.after(0,lambda:finish(teams,order,stats,error,anchor,pool))
     def launch():
         app._army_reading=True
         app.root.after(85,lambda:threading.Thread(target=worker,daemon=True,name="opv-strategy").start())

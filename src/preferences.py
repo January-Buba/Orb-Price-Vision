@@ -9,7 +9,7 @@ import theme
 import re
 from overlay import DEFAULT_CONFIG, CONFIG_PATH, sanitize_hotkeys
 
-DEFAULT_CONFIG.update(evaluate_v2=True,guest_trade=True,army_auto=True,temple_goal="rush",network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_ritual=True,live_runes=True,auto_ritual=False,auto_expedition=False,map_mods=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],stash_floor=0,stash_floors=price_floor.FLOORS,stash_per_unit=False,stash_glow=[5,"div"],trend_from=30,ritual_floor=[0,"chaos"],ritual_pos=[],bar_pos=[],price_style="text",deals=True,welcomed=False,theme=theme.DEFAULT,accent="")
+DEFAULT_CONFIG.update(evaluate_v2=True,guest_trade=True,army_auto=True,auto_mission=False,army_reserve={},siege_model={},temple_goal="rush",network=False,ocr_lang="auto",price_check=True,stash_scan=True,live_ritual=True,live_runes=True,auto_ritual=False,auto_expedition=False,map_mods=True,short_chaos="C",short_exalted="Ex",short_divine="Div",map_hidden=[],map_levels={},map_area=[],map_pos=[],stash_floor=0,stash_floors=price_floor.FLOORS,stash_per_unit=False,stash_glow=[5,"div"],trend_from=30,ritual_floor=[0,"chaos"],ritual_pos=[],bar_pos=[],price_style="text",deals=True,welcomed=False,theme=theme.DEFAULT,accent="")
 PANELS=("window","labels","rewards","map","bar","army","temple")
 DEFAULT_CONFIG.update(reward_refresh=False,expedition_list=True,expedition_pos=[],watch_change=0,ui_scale=100,panel_alpha={},pinned=[],army_pos=[],temple_pos=[],motion=True)
 PROFILES = storage.HOME / "profiles.json"
@@ -51,6 +51,10 @@ def clean(data):
         cfg[k] = "".join(cfg[k].split())[:8] or DEFAULT_CONFIG[k]
     cfg["map_hidden"] = [k for k in map_info.MODS if k in cfg["map_hidden"]]
     cfg["map_levels"] = {k:v for k,v in cfg["map_levels"].items() if k in map_info.MODS and type(v) is int and v in map_info.LEVELS}
+    cfg["army_reserve"]={k:v for k,v in cfg["army_reserve"].items() if type(v) is int and 1<=v<=9999}
+    model=cfg["siege_model"]
+    if not all(type(model.get(k)) in (float,int) and 0<=model[k]<=1e9 for k in ("hp","damage")) or model["hp"]<=0:
+        cfg["siege_model"]={}
     if cfg["temple_goal"] not in ("rush","farm","money","snake"): cfg["temple_goal"]="rush"
     if cfg["theme"] not in theme.PALETTES:
         cfg["theme"] = theme.DEFAULT
