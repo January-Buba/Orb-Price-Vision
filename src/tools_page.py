@@ -99,11 +99,8 @@ class Tools:
                 table.insert("","end",values=values,
                     tags=("active",) if plan and plan["first"]%4==i else ())
         if stats:
-            if stats.get("engine_loss") is not None:
-                self.hint(t("Сценарий осады с заданными ОЗ и уроном. Потери ОЗ усреднены по всем боям.","Custom siege HP and damage. HP loss averages all trials."))
-            else:
-                self.hint(t("Потери ОЗ спереди / сзади усреднены по всем боям. Прочность орудия не моделируется.",
-                        "Front / back HP loss averages all trials. Siege engine durability is not simulated."))
+            self.hint(t("Потери ОЗ отрядов спереди и сзади усреднены по всем боям.",
+                        "Front and back troop HP loss averages all trials."))
             for p in stats["plans"]:
                 text=army_field.plan_title(t,p["mode"])+f'   {p["win"]:.0%} / {p["lost"]:.0%}'
                 buttons.append(button(choices,text,lambda p=p:show(p)))
@@ -130,16 +127,9 @@ class Tools:
         pick.current(0)
         count=tk.StringVar(value="1")
         field(bar,count,6)
-        model=cfg.get("siege_model",{})
-        engine=row(self.body,pady=6)
-        hp=tk.StringVar(value=str(model.get("hp","")))
-        hit=tk.StringVar(value=str(model.get("damage","")))
-        for caption,var in [(t("ОЗ орудия","Engine HP"),hp),(t("Урон за ход","Damage per turn"),hit)]:
-            label(engine,caption,side="left",padx=4)
-            field(engine,var,8)
         note=label(self.body,"",10,theme.MINT,True,pady=4)
-        self.hint(t("Сценарий осады · гибель орудия означает поражение. Без заданных параметров учитывается только прикрытие.",
-                    "Siege scenario · losing the engine means defeat. Without parameters only the guard is tracked.")).config(wraplength=730)
+        self.hint(t("При осаде позиция №7 отводится орудию. План «Прикрытие» подбирает отряд на позицию №3 перед ним.",
+                    "During sieges slot 7 is reserved for the engine. Guard selects a troop for slot 3 in front of it.")).config(wraplength=730)
         tree=self.grid([(t("Отряд","Unit"),400),(t("Количество","Count"),120)])
         pool=dict(cfg.get("army_reserve",{}))
         def refresh():
@@ -170,26 +160,9 @@ class Tools:
         def reset():
             pool.clear()
             save()
-        def apply_model(clear=False):
-            if clear:
-                hp.set("")
-                hit.set("")
-                cfg["siege_model"]={}
-            else:
-                try:
-                    h,d=(float(x.get().replace(",",".")) for x in (hp,hit))
-                    if not (0<h<=1e9 and 0<=d<=1e9):raise ValueError
-                except ValueError:
-                    note.config(text=t("Введите ОЗ больше нуля и неотрицательный урон","Enter positive HP and nonnegative damage"))
-                    return
-                cfg["siege_model"]=dict(hp=h,damage=d)
-            save()
-            note.config(text=t("Сохранено · повторите скан","Saved · scan again"))
         button(bar,t("Записать","Set"),add,True)
         button(bar,t("Убрать","Remove"),remove)
         button(bar,t("Очистить","Clear"),reset)
-        button(engine,t("Включить сценарий","Enable scenario"),apply_model,True)
-        button(engine,t("Выключить","Disable"),lambda:apply_model(True))
         refresh()
 
     def army(self):

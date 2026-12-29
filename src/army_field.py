@@ -132,7 +132,7 @@ def calculate(teams,siege,anchor,auto,cfg=None):
         pool=cfg.get("army_reserve",{})
         reserve=[Stack(u,0,0,pool[u["id"]]) for u in workshop.data()["troops"]
                  if type(pool.get(u["id"])) is int and 0<pool[u["id"]]<=9999][:32]
-        stats=strategy.battle(teams,siege,reserve,cfg.get("siege_model"))
+        stats=strategy.battle(teams,siege,reserve)
         if reserve:
             teams=(teams[0]+reserve,teams[1])
         return teams,stats["order"],stats,anchor
@@ -232,7 +232,6 @@ def draw(app,area,teams,order,stats=None,anchor=None,view=None):
         text=(t("Победы в модели","Simulated wins")+f"  {stats['win']:.0%}" if stats else
               t("Проверьте численность","Check counts"))
         if SIEGE in order:text+=t("  ·  Орудие №7","  ·  Siege #7")
-        if stats and stats.get("engine_loss") is not None:text+=t(" · сценарий"," · scenario")
         badge(x/k,y/k,text,theme.MINT if stats else theme.SOFT,17,"w")
         if stats and stats.get("guard_win") is not None:
             badge(x/k,y/k+34,guard_text(t,stats),theme.VIOLET,16,"w")
@@ -288,8 +287,6 @@ def draw(app,area,teams,order,stats=None,anchor=None,view=None):
 
 
 def guard_text(t,stats):
-    if stats.get("engine_loss") is not None:
-        return t("Сценарий · потери ОЗ орудия","Scenario · engine HP loss")+f"  {stats['engine_loss']:.0%}"
     return t("Победы с уцелевшим отрядом №3","Wins with slot 3 surviving")+f"  {stats['guard_win']:.0%}"
 
 

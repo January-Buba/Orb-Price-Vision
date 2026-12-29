@@ -3,7 +3,6 @@ use super::*;
 use std::collections::HashMap;
 #[derive(Clone, Copy, Default)]
 struct Unit {
-    engine: bool,
     n: f64,
     hp: f64,
     p: f64,
@@ -83,7 +82,6 @@ impl Unit {
         }
         let mask = |k| (0..3).fold(0u8, |a, i| a | ((contains(k, FLAGS[23 + i]) as u8) << i));
         Unit {
-            engine:false,
             traits,
             kind,
             weak: mask("weak"),
@@ -167,7 +165,7 @@ fn fight(a: [Side; 2], r: &Rules) -> (bool, f64, f64, [f64;8]) {
             }
             let next = |k| (0..8).any(|j| beside(i, j) && own[j].has(k));
             let mut h = u.hp;
-            let mut d = if u.engine {u.hit} else {u.hit * r.pace[u.seed]};
+            let mut d = u.hit * r.pace[u.seed];
             if u.has(0) {
                 d *= 2.
             }
@@ -345,11 +343,11 @@ fn fight(a: [Side; 2], r: &Rules) -> (bool, f64, f64, [f64;8]) {
                 }
             }
         }
-        if fell && (now.iter().any(|row| row.iter().all(|&x| x == 0.)) || (0..8).any(|i|a[0][i].engine && now[0][i]<=0.)) {
+        if fell && now.iter().any(|row| row.iter().all(|&x| x == 0.)) {
             break;
         }
     }
-    let win = now[1].iter().all(|&x| x == 0.) && now[0].iter().any(|&x| x > 0.) && !(0..8).any(|i|a[0][i].engine && now[0][i]<=0.);
+    let win = now[1].iter().all(|&x| x == 0.) && now[0].iter().any(|&x| x > 0.);
     let cost = a[0].iter().map(|u| u.cost()).sum::<f64>().max(1.);
     let depletion: [f64;8] = std::array::from_fn(|i| {
         if full[0][i] > 0. { (1. - now[0][i] / full[0][i]).clamp(0.,1.) } else { 0. }
@@ -385,11 +383,6 @@ pub fn plan(s: &Value) -> Value {
     // Keep an eight-card permutation. Swapping with the reserved slot
     // changes which troop stays in reserve, never the siege position.
     let siege = s["siege"].as_u64().filter(|v| (4..8).contains(v)).map(|v| v as usize);
-    let engine = match (siege,s["engine"]["hp"].as_f64(),s["engine"]["damage"].as_f64()) {
-        (Some(_),Some(hp),Some(hit)) if hp>0. && hp<=1e9 && (0.0..=1e9).contains(&hit) =>
-            Some(Unit{engine:true,n:1.,hp,hit,ranged:true,..Unit::default()}),
-        _=>None,
-    };
     let mut roster=a.to_vec();
     if let Some(extra)=s["reserve"].as_array() {
         for (i,x) in extra.iter().take(32).enumerate() {
@@ -399,7 +392,8 @@ pub fn plan(s: &Value) -> Value {
     let deploy = |order: [usize; 8]| {
         let mut army = order.map(|i| roster[i]);
         if let Some(slot) = siege {
-            army[slot] = engine.unwrap_or_default();
+            // Reserve the siege slot. Only the troops protecting it enter combat.
+            army[slot] = Unit::default();
         }
         army
     };
@@ -558,7 +552,6 @@ pub fn plan(s: &Value) -> Value {
         let mut visible=order.map(|i|i as i32);
         if let Some(slot)=siege { visible[slot]=-2; }
         plans.push(json!({"mode":mode,"order":visible,"win":win,"lost":lost,"first":first,
-            "engine_loss":siege.filter(|_|engine.is_some()).map(|slot|health_lost[slot]),
             "guard_win":siege.map(|_|guard_win),"health_lost":health_lost}));
     }
     let mut summary=plans[0].clone();

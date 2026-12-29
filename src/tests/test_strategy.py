@@ -84,12 +84,22 @@ def test_future_snake():
         path.append(i)
 
 
-def test_reserve_and_engine():
+def test_reserve_and_guard():
     side=[army_field.Stack(u,0,0,100) for u in list(workshop.data()["troops"])[:8]]
     reserve=[army_field.Stack(side[0].troop,0,0,1500)]
-    result=strategy.battle([side,side[::-1]],6,reserve,dict(hp=500,damage=20))
+    result=strategy.battle([side,side[::-1]],6,reserve)
     for plan in result["plans"]:
         assert plan["order"][6]==-2
-        assert 0<=plan["engine_loss"]<=1
+        assert 0<=plan["guard_win"]<=plan["win"] and "engine_loss" not in plan
         assert all(-2<=n<=8 for n in plan["order"])
-    assert strategy.battle([side,side],6)["plans"][0]["engine_loss"] is None
+    guard=next(p for p in result["plans"] if p["mode"]=="guard")
+    assert guard["order"][2]>=0
+    assert guard["guard_win"]>=result["guard_win"]
+    normal=strategy.battle([side,side])
+    assert all(p["mode"]!="guard" and p["guard_win"] is None for p in normal["plans"])
+
+
+def test_old_siege_settings_ignored():
+    import preferences
+    cfg=preferences.clean({"siege_model":{"hp":500,"damage":20},"auto_mission":True})
+    assert "siege_model" not in cfg and cfg["auto_mission"]

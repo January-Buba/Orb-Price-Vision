@@ -92,7 +92,7 @@ def test_one_missed_frame_does_not_blink():
     window=lambda *slots:("ritual",(0,0,50,50),list(slots),{})
     omen,belt=slot("Omen",0),slot("Belt",50)
     drawn=[]
-    view=SimpleNamespace(win=None,render=lambda app,area,r:drawn.append([m["name"] for m in r[2]]),hide=lambda:drawn.append(None))
+    view=SimpleNamespace(win=None,table=None,render=lambda app,area,r:drawn.append([m["name"] for m in r[2]]),hide=lambda:drawn.append(None))
     app=SimpleNamespace(root=SimpleNamespace(after=lambda *a:1),cfg={"live_ritual":True,"live_runes":True},ninja=SimpleNamespace(_cache=True),
                         labels=SimpleNamespace(win=None,hide=lambda:None),_scanning=True,_stash_scanning=False,_busy=False)
     scan=live.LiveScan(app)
