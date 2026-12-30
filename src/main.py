@@ -125,13 +125,18 @@ class Vision(Dashboard,Overlay):
         request(self,temple)
 
     def set_module(self,key,on):
-        self.cfg[key]=on
+        if key=="army_detection":
+            self.cfg["auto_mission"]=self.cfg["auto_reserve"]=on
+        else:
+            self.cfg[key]=on
         preferences.save(self.cfg)
         cached=self.cached.pop(0,None)
         if cached:
             cached[0].destroy()
         if hasattr(self,"live"):
             self.live.pause()
+            if key=="auto_temple":
+                self.live.temple_muted=False
             self.watch.move(False)
         if key=="deals":
             self.nav[12].config(state="normal" if on else "disabled")

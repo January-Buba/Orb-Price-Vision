@@ -417,16 +417,38 @@ class Dashboard:
             label(top,self.local(display_hotkey(self.hotkeys[hotkey])) if hotkey else t("на вкладке «Обмен»","on the Exchange page") if key=="deals" else display_hotkey(self.hotkeys["hotkey_scan"]),10,theme.ACCENT,True,side="right")
             label(card,t(*about),9,theme.SOFT,padx=(38,12),pady=(0,4)).config(wraplength=max(400,self.win.winfo_width()-310))
 
-        auto=row(self.main,theme.PANEL,pady=2)
-        label(auto,t("Автоопределение","Auto-detect"),10,theme.ACCENT,True,side="left",padx=12)
+        panel=row(self.main,theme.PANEL,pady=2)
+        def toggle(parent,title,value,command):
+            tk.Checkbutton(parent,text=title,variable=value,command=command,
+                           bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,activebackground=theme.PANEL,
+                           activeforeground=theme.ACCENT,font=("Segoe UI",10,"bold")).pack(side="left",padx=6)
+
+        rewards=row(panel)
+        label(rewards,t("Автоопределение","Auto-detect"),10,theme.ACCENT,True,side="left",padx=12)
         for key,title in (("auto_ritual",t("Ритуал","Ritual")),("auto_expedition",t("Экспедиция","Expedition")),
                           ("reward_refresh",t("Каждые 1,5 с","Every 1.5 s")),("expedition_list",t("Список экспедиции","Expedition list"))):
             value=tk.BooleanVar(value=self.cfg[key])
-            tk.Checkbutton(auto,text=title,variable=value,command=lambda k=key,v=value:self.set_module(k,v.get()),
-                           bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,activebackground=theme.PANEL,
-                           activeforeground=theme.ACCENT,font=("Segoe UI",10,"bold")).pack(side="left",padx=6)
-        label(self.main,t("Проверка после клика в игре. Повторы только при открытом окне наград. Снимки не сохраняются.",
-                          "Check after a click in game. Repeat only while rewards are open. Frames are not saved."),9,theme.SOFT)
+            toggle(rewards,title,value,lambda k=key,v=value:self.set_module(k,v.get()))
+
+        detectors=row(panel,padx=6)
+        temple_on=tk.BooleanVar(value=self.cfg["auto_temple"])
+        toggle(detectors,t("Храм Атзири","Atziri Temple"),temple_on,
+               lambda:self.set_module("auto_temple",temple_on.get()))
+        children={k:tk.BooleanVar(value=self.cfg[k]) for k in ("auto_mission","auto_reserve")}
+        army_on=tk.BooleanVar(value=any(v.get() for v in children.values()))
+        def army_changed():
+            for value in children.values():
+                value.set(army_on.get())
+            self.set_module("army_detection",army_on.get())
+        def child_changed(key):
+            army_on.set(any(v.get() for v in children.values()))
+            self.set_module(key,children[key].get())
+        toggle(detectors,t("Армия","Army"),army_on,army_changed)
+        for key,title in (("auto_mission",t("Прогноз на карте","Map forecast")),
+                          ("auto_reserve",t("Резерв в крепости","Fortress reserves"))):
+            toggle(detectors,title,children[key],lambda k=key:child_changed(k))
+        label(self.main,t("Храм проверяется автоматически. Армия и награды — после клика в игре. Ручной скан доступен отдельно.",
+                          "The Temple is checked periodically. Army and rewards are detected on click. Manual scan remains available."),9,theme.SOFT)
 
     def league_title(self,league):
         return self.tr({"Conquerors of Wraeclast":"Завоеватели Рэкласта","Standard":"Стандарт","Hardcore":"Хардкор"}.get(league,league),league)
