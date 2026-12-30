@@ -127,6 +127,10 @@ def analyse(frame,auto,cfg=None):
 
 def calculate(teams,siege,anchor,auto,cfg=None):
     import strategy
+    # No enemy markers means no reliable translation for the deployment grid.
+    if not all(any(side) for side in teams):
+        return None,None,None,None
+    teams=tuple(list(side)+[None]*(8-len(side)) for side in teams)
     if (auto or anchor) and all(s and s.count for s in sum(teams,[])):
         cfg=cfg or {}
         pool=cfg.get("army_reserve",{})
@@ -324,7 +328,7 @@ def draw(app,area,teams,order,stats=None,anchor=None,view=None):
     n,m=sum(map(bool,own[:8])),sum(map(bool,foes))
     badge(30,40,t("Расстановка","Formation")+f"    {n}/8  ·  {m}/8",theme.ACCENT,22,"w")
     badge(30,84,t("1–4  Передний ряд     5–8  Задний ряд","1–4  Front     5–8  Back"),theme.INK,17,"w")
-    unknown=any(s and s.count is None for s in own+foes)
+    unknown=any(s and not s.count for s in own+foes)
     if stats:
         badge(30,125,t("Победы в модели","Simulated wins")+f"  {stats['win']:.0%}    "+
               t("Потери мощи","Power lost")+f"  {stats['lost']:.1%}",theme.MINT,17,"w")

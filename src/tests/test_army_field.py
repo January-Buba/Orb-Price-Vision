@@ -76,3 +76,17 @@ def test_siege_guard_reports_all_trials():
     ordinary=strategy.battle([units,units[::-1]])
     assert len(ordinary["plans"])==3
     assert all(p["guard_win"] is None for p in ordinary["plans"])
+
+
+def test_partial_armies_with_siege_and_missing_counts():
+    units = [a.Stack(t, 0, 0, 12) for t in workshop.data()["troops"][:8]]
+    units[2].count = None
+    own = [units[0], None, units[2], *units[3:]]
+    enemy = [None, units[1]]
+    teams, order, stats, _ = a.calculate((own, enemy), 6, None, True)
+    assert stats is None and order[6] == a.SIEGE
+    assert sorted(i for i in order if i >= 0) == [0, 2, 3, 4, 5, 6, 7]
+    assert len(teams[1]) == 8 and len(enemy) == 2
+    assert len(a.targets(teams[1], 1280)) == 8
+    for sides in ((own, [None]*8), ([], enemy)):
+        assert a.calculate(sides, 6, None, True) == (None,)*4

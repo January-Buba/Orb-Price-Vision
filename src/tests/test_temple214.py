@@ -65,3 +65,33 @@ def test_auto_replan_preserves_hand_changes():
     app.temple_draft["board"][12]="smithy"
     temple.sync_scan(app,s,strategy.route(s))
     assert app.update_temple.call_count==2 and app.temple_draft["board"][12]=="smithy"
+
+
+def test_autoscan_preserves_only_manual_tier_changes():
+    app = SimpleNamespace(update_temple=Mock())
+    s = layout("farm")
+    s["board"][67] = "garrison"
+    s["tier"][67] = 2
+    plan = strategy.route(s)
+    temple.sync_scan(app, s, plan)
+    app.temple_draft["more"] = plan["more"].copy()
+    temple.sync_scan(app, s, plan)
+    assert app.update_temple.call_count == 2
+    app.temple_draft["more"] = plan["more"].copy()
+    app.temple_draft["more"][67] += 1
+    moved = deepcopy(s)
+    moved["board"][75] = "path"
+    temple.sync_scan(app, moved, strategy.route(moved))
+    assert app.update_temple.call_count == 2
+    assert app.temple_seen == moved
+    assert strategy.route(app.temple_draft)["tier"][67] == 3
+
+
+def test_preview_rejects_stale_move_after_manual_edit():
+    s = layout("farm")
+    plan = strategy.route(s)
+    assert temple.next_preview(s, dict(plan, valid=[])) is None
+    i = plan["steps"][0]["i"]
+    s["board"][i] = "mountain"
+    assert temple.next_preview(s, plan) is None
+    assert s["board"][i] == "mountain"

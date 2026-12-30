@@ -84,7 +84,9 @@ def next_preview(s,result):
     if not result["steps"] or s["unclear"] or s["unsure"]:return None
     step=result["steps"][0]
     n,i=step["n"],step["i"]
-    if not 0<=n<len(s["hand"]) or i not in result["valid"][n] or s["hand"][n]["k"]!=step["k"]:
+    if (not 0<=n<min(len(s["hand"]),len(result["valid"]))
+            or not 0<=i<len(s["board"]) or s["board"][i] is not None
+            or i not in result["valid"][n] or s["hand"][n]["k"]!=step["k"]):
         return None
     draft=copy.deepcopy(s)
     card=draft["hand"].pop(n)
@@ -301,6 +303,13 @@ def sync_scan(app,state,plan):
     fields=("board","tier","hand","exits","unclear","unsure","stages","snake_tip")
     baseline=previous or empty()
     if draft and any(draft.get(k)!=baseline.get(k) for k in fields):return
+    # The editor changes tier offsets, leaving the scanned tier array intact.
+    # A fresh scan may already imply nonzero offsets without any manual edit.
+    if draft and "more" in draft:
+        offsets=baseline.get("more")
+        if offsets is None:
+            offsets=strategy.route(baseline)["more"] if any(baseline["tier"]) else [0]*81
+        if draft["more"]!=offsets:return
     app.temple_draft=copy.deepcopy(state)
     update=getattr(app,"update_temple",None)
     if update:update(state,plan)
