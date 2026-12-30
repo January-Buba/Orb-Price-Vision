@@ -681,7 +681,8 @@ class TradeHUD:
                "75%+ similarity · same base and corruption"),theme.ACCENT)
         note(t("Похожих лотов","Similar listings")+f"  {len(rows)} / {len(self.batch)}"+
              t("   ·   Сходство по значениям свойств","   ·   Roll similarity"))
-        advice=rare_advisor.guidance(rows,self.prices.rates if self.prices else {})
+        rates = self.prices.rates if self.prices else {}
+        advice = rare_advisor.guidance(rows, rates)
         if advice:
             band,unit=advice
             self.results=tk.Frame(self.parent,bg=theme.SIDE)
@@ -697,11 +698,18 @@ class TradeHUD:
             note(t("Мало сопоставимых цен. Загрузите ещё лоты или расширьте поиск.",
                    "Insufficient comparable prices. Load more listings or broaden the query."))
         for i,(score,count,q) in enumerate(rows[offset:offset+4]):
-            name=f"{score:.0%}    ·    {count}/{len(mods)}    ·    iLvl {q.level or '—'}"
+            side = rare_advisor.price_side(q, band, unit, rates) if advice else 0
+            marker = {0: "", -1: "↓ ", 1: "↑ "}[side]
+            name=f"{marker}{score:.0%}    ·    {count}/{len(mods)}    ·    iLvl {q.level or '—'}"
             self.line(self.parent,name,q.price,i,lambda q=q:self.detail(q,analysis_page=offset))
         self.pager(len(rows),offset,4,self.rare_analysis)
-        note(t("Учитываются загруженные объявления. Сходство не гарантирует продажу.",
-               "Based on loaded asking prices. Similarity does not guarantee a sale."))
+        if advice:
+            note(t("Цена ↓ ниже / ↑ выше ", "Ask ↓ below / ↑ above ") +
+                 f"{band.low:g}–{band.high:g} {unit_name}" +
+                 t("  ·  Выбросы ", "  ·  Outliers ") + str(band.excluded))
+        else:
+            note(t("Учитываются загруженные объявления. Сходство не гарантирует продажу.",
+                   "Based on loaded asking prices. Similarity does not guarantee a sale."))
 
     def history(self,days=7,unit=None):
         self.clear()
@@ -835,6 +843,8 @@ class TradeHUD:
         theirs={m.key:m.value for m in other if m.key}
         rows=[]
         keys=self.selected if analysis_page is None else {m.key for m in rare_advisor.drivers(self.item)}
+        if analysis_page is not None and "prop.dps" in keys:
+            keys.update(("prop.pdps", "prop.edps"))
         for m in self.mods:
             if m.key in keys:
                 v=theirs.get(m.key)

@@ -1,20 +1,24 @@
 """Rank loaded listings by observed rolls. No extra network calls."""
+import math
+
 import trade_search as trade
 
 
+def _stats(item):
+    if item.rarity != "Rare" or item.unidentified:
+        return {}
+    return {m.key: m for m in trade.filters_for(item)
+            if m.key.startswith(("explicit.", "prop.")) and m.value > 0}
+
+
 def drivers(item):
-    if item.rarity!="Rare" or item.unidentified:
-        return []
-    by_key={}
-    for m in trade.filters_for(item):
-        if m.key.startswith(("explicit.","prop.")) and m.value>0:
-            by_key[m.key]=m
-    return sorted(by_key.values(),key=lambda m:trade.priority(item,m),reverse=True)[:5]
+    return trade.comparable_rolls(item, _stats(item), 5)
 
 
 def matches(item,quotes):
     """Same base, same corruption, at least two comparable positive rolls."""
-    mods=drivers(item)
+    target = _stats(item)
+    mods = trade.comparable_rolls(item, target, 5)
     if len(mods)<2 or not trade.base(item):
         return []
     weights=[trade.priority(item,m) for m in mods]
@@ -26,7 +30,7 @@ def matches(item,quotes):
         if not parsed:
             continue
         values={m.key:m.value for m in trade.filters_for(parsed[0][0]) if m.key and m.value>0}
-        ratios=[min(v,m.value)/max(v,m.value) if (v:=values.get(m.key)) else 0 for m in mods]
+        ratios = [trade.roll_similarity(m, target, values) for m in mods]
         score=sum(w*r for w,r in zip(weights,ratios))/sum(weights)
         count=sum(r>=.8 for r in ratios)
         if count>=2 and score>=.75 and min(ratios[:2])>=.75:
@@ -40,14 +44,33 @@ def guidance(rows,rates):
     if len({q.listing_seller for q,_ in offers})<4:
         return None
     units={p.split()[1] for _,p in offers}
-    if len(units)==1:
-        unit=next(iter(units))
-        band=trade.market_range(offers,{"chaos":1,"exalted":1},{})
+    if len(units) == 1:
+        unit = next(iter(units))
+        rates = {"chaos": 1, "exalted": 1}
     else:
-        if not all(u=="div" or rates.get("exalted" if u=="ex" else u) for u in units):
-            return None
-        unit="div"
-        band=trade.market_range(offers,rates,{})
-    if not band or band.used<4 or band.confidence==0:
+        unit = "div"
+        for currency in units - {"div"}:
+            rate = rates.get("exalted" if currency == "ex" else currency)
+            if type(rate) not in (int, float) or not math.isfinite(rate) or rate <= 0:
+                return None
+    band = trade.market_range(offers, rates, {}, trim_summary=True)
+    if not band or band.used < 4 or band.confidence == 0:
         return None
-    return band,unit
+    return band, unit
+
+
+def price_side(quote, band, unit, rates):
+    """Compare an ask to the retained range without hiding any listings."""
+    if quote.listing_seller is None:
+        return 0
+    amount, currency = quote.price.split()
+    if currency == unit:
+        value = float(amount)
+    elif unit == "div":
+        try:
+            value = trade.estimate([quote.price], rates, {})[0]
+        except ValueError:
+            return 0
+    else:
+        return 0
+    return band.position(value)

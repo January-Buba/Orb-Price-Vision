@@ -175,13 +175,14 @@ def recommend(item,evidence):
 def estimate(league,item):
     key=group(league,item)
     if not key:return
-    mods=sorted(stats(item).values(),key=lambda m:trade.priority(item,m),reverse=True)[:3]
+    target = stats(item)
+    mods = trade.comparable_rolls(item, target, 3)
     if len(mods)<2:return
     for k,stamp,unit,rows in history(league,item,7):
         if k!=key:continue
         prices=[]
         for price,values in valid_rows(rows):
-            if all(type(v:=values.get(m.key)) in (int,float) and .8*m.value<=v<=1.25*m.value for m in mods):
+            if all(trade.roll_similarity(m, target, values) >= .8 for m in mods):
                 prices.append(price)
         if len(prices)>=3:
             mid=median(prices)

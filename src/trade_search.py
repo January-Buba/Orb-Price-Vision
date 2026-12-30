@@ -5,7 +5,7 @@ import json
 import math
 import re
 from collections import defaultdict
-from dataclasses import dataclass,field
+from dataclasses import dataclass,field,replace
 from functools import lru_cache
 from urllib.parse import quote
 
@@ -436,6 +436,26 @@ def priority(item,m):
     return 1
 
 
+def comparable_rolls(item, stats, limit):
+    """Count weapon damage once. Its components are used in roll_similarity."""
+    rolls = [m for m in stats.values()
+             if m.key not in ("prop.pdps", "prop.edps") or "prop.dps" not in stats]
+    return sorted(rolls, key=lambda m: priority(item, m), reverse=True)[:limit]
+
+
+def roll_similarity(mod, target, values):
+    """Match physical and elemental DPS separately before combining them."""
+    if mod.key == "prop.dps":
+        keys = ("prop.pdps", "prop.edps")
+        own = [target[k].value if k in target else 0 for k in keys]
+        other = [values.get(k, 0) for k in keys]
+        # Use the component sums on both sides to avoid total DPS rounding.
+        scale = max(sum(own), sum(other))
+        return sum(min(a, b) for a, b in zip(own, other)) / scale if scale else 0
+    value = values.get(mod.key, 0)
+    return min(value, mod.value) / max(value, mod.value)
+
+
 def suggested(item):
     mods=[m for m in modifiers(item,advanced=True) if m.key.startswith("explicit.") or
           m.key in ("prop.dps","prop.ar","prop.ev","prop.es")]
@@ -455,12 +475,20 @@ class MarketRange:
     minimum:float|None=field(default=None,compare=False)
     average:float|None=field(default=None,compare=False)
 
+    def position(self, value):
+        # Converted prices can differ by a few ULPs after the JSON round trip.
+        if value < self.low and not math.isclose(value, self.low, rel_tol=1e-12):
+            return -1
+        if value > self.high and not math.isclose(value, self.high, rel_tol=1e-12):
+            return 1
+        return 0
+
     @property
     def actionable(self):
         return self.used>=4 and self.confidence>0 and self.quick<self.patient
 
 
-def market_range(offers,rates,units):
+def market_range(offers,rates,units,*,trim_summary=False):
     """Affixsmith-style asking-price band, denominated in divine orbs."""
     best={}
     anonymous=False
@@ -478,8 +506,12 @@ def market_range(offers,rates,units):
         return None
     import strategy
     values=list(best.values())
-    return MarketRange(*strategy.execute("range",dict(values=values,anonymous=anonymous)),
-                       minimum=min(values),average=sum(values)/len(values))
+    band = MarketRange(*strategy.execute("range", dict(values=values, anonymous=anonymous)))
+    if trim_summary:
+        # The native estimator trims only the two tails. Market history
+        # deliberately retains raw seller minima and means.
+        values = [value for value in values if band.position(value) == 0]
+    return replace(band, minimum=min(values), average=sum(values)/len(values))
 
 
 def listing_price(price,currency):
@@ -509,6 +541,8 @@ def from_page(item,rows,exact):
         if not isinstance(row,dict) or row.get("gone") is True:
             continue
         name,typ,rarity=(clean(row.get(k)) for k in ("name","base","rarity"))
+        if item.rarity == "Rare" and row.get("identified") is False:
+            continue
         if not typ or (rarity and rarity!=item.rarity):
             continue
         typ=lexicon.canonical(typ,"GEM" if item.rarity=="Gem" else "ITEM")

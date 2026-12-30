@@ -40,10 +40,12 @@ class Quote:
     extras:tuple=()
     corrupted:bool=False
     rolls:tuple=()
+    rarity:str=""
+    identified:bool=True
 
     def row(self):
         amount,unit=self.price.split()
-        return dict(level=self.level,price=amount,currency=unit,seller=self.listing_seller,name=self.name,base=self.base,
+        return dict(rarity=self.rarity,identified=self.identified,level=self.level,price=amount,currency=unit,seller=self.listing_seller,name=self.name,base=self.base,
                     mods=list(self.explicit+self.extras),implicit=list(self.implicit),properties="\n".join(self.properties))
 
 
@@ -167,7 +169,9 @@ def parse_rows(data,sellers=None):
         rows.append(Quote(value+" "+unit,seller,str(item.get("name",""))[:90],
                           str(item.get("baseType") or item.get("typeLine") or "")[:90],
                           int(item.get("ilvl") or 0),tuple(explicit),tuple(implicit),tuple(props),
-                          listing.get("indexed",""),status,tuple(tiers),tuple(extras),bool(item.get("corrupted")),tuple(rolls)))
+                          listing.get("indexed",""),status,tuple(tiers),tuple(extras),bool(item.get("corrupted")),tuple(rolls),
+                          rarity=str(item.get("rarity") or "").strip().capitalize()[:32],
+                          identified=item.get("identified") is not False))
     return tuple(rows)
 
 
