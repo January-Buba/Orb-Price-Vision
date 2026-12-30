@@ -1,0 +1,114 @@
+from copy import deepcopy
+import pytest
+import storage
+import strategy
+import temple
+import temple_plans as plans
+
+
+def snake():
+    return dict(temple.empty(),goal="snake",hand=[{"k":"path"}]*6,
+                stages=[[{"k":"path"}]*6 for _ in range(3)])
+
+
+def test_four_hands_one_chain():
+    state=snake()
+    original=deepcopy(state)
+    result=strategy.route(state)
+    stages=plans.forecast(state,result)
+    assert state==original and len(stages)==3
+    cells=[76]
+    for stage in [result]+stages:
+        assert len(stage["steps"])==6
+        for step in stage["steps"]:
+            i=step["i"]
+            assert i not in cells
+            assert [j for j in cells if abs(i%9-j%9)+abs(i//9-j//9)==1]==[cells[-1]]
+            cells.append(i)
+
+
+def test_impossible_hand_stops_forecast():
+    state=snake()
+    state["stages"][0]=[{"k":"path","exits":0}]
+    result=strategy.route(state)
+    stages=plans.forecast(state,result)
+    assert len(stages)==1 and not stages[0]["steps"]
+    state["unsure"]=1
+    assert not plans.forecast(state,result)
+
+
+def test_blocked_cells_and_upgrade():
+    state=dict(temple.empty(),hand=[{"k":"generator"}],goal="farm")
+    state["board"][67]="path"
+    state["exits"]["67"]=6
+    result=strategy.route(state)
+    reasons=result["blocked"][0]
+    assert reasons[66]=="outlet" and reasons[67]=="occupied" and reasons[0]=="isolated"
+    assert reasons[68]==""
+    assert result["before"]["rooms"]==0 and result["after"]["linked"]==1
+    assert result["after"]["bonus"]!=result["before"]["bonus"]
+    assert temple.restriction(lambda ru,en:ru,state,result,0,66)
+
+
+def test_snapshot_roundtrip_and_preview(tmp_path,monkeypatch):
+    monkeypatch.setattr(storage,"HOME",tmp_path)
+    state=snake()
+    state["hand"]=state["hand"][:1]
+    draft=temple.next_preview(state,strategy.route(state))
+    assert len(draft["stages"])==2 and len(draft["hand"])==6
+    assert draft["snake_tip"]==75
+    draft.update(prices={"temp":1},spots=[[1,1]])
+    plans.save("После поворота",draft)
+    restored=plans.restore("После поворота")
+    assert restored==plans.snapshot(draft) and "prices" not in restored and "spots" not in restored
+    assert strategy.route(restored)["steps"][0]["i"]==74
+    for _ in range(18):
+        restored=temple.next_preview(restored,strategy.route(restored))
+        assert restored is not None
+    assert not restored["hand"] and not restored["stages"]
+    plans.save("Другой",state)
+    assert len(plans.layouts())==2
+    for changes in ({"board":[]},{"unclear":[999]},{"tier":[-1]*81},{"hand":[{"k":"?"}]},{"snake_tip":100}):
+        with pytest.raises(ValueError):plans.snapshot(dict(draft,**changes))
+
+
+def test_autoscan_only_visible_console(monkeypatch):
+    from unittest.mock import Mock
+    from types import SimpleNamespace
+    import live_scan as live
+    import preferences
+    cfg=preferences.clean({})
+    assert not cfg["auto_temple"]
+    cfg["auto_temple"]=True
+    app=SimpleNamespace(cfg=cfg,ninja=SimpleNamespace(_cache=None),root=Mock(),
+                        _busy=False,_stash_scanning=False,_scanning=False)
+    app.root.winfo_ismapped.return_value=False
+    scanner=live.LiveScan(app)
+    scanner.view=Mock()
+    area=(1,0,0,1920,1080)
+    monkeypatch.setattr(live,"game_rect",lambda:area)
+    monkeypatch.setattr(live.desktop,"alt_held",lambda:False)
+    worker=Mock()
+    monkeypatch.setattr(live.threading,"Thread",worker)
+    draw=Mock()
+    monkeypatch.setattr(temple,"draw",draw)
+    scanner.tick()
+    worker.return_value.start.assert_called_once()
+    state=snake()
+    result=("temple",state,strategy.route(state))
+    for _ in range(2):
+        scanner.pending.put((scanner.epoch,result))
+        scanner.tick()
+    assert draw.call_count==1 and scanner.shown==result
+    scanner.pause()
+    scanner.pending.put((scanner.epoch,result))
+    scanner.tick()
+    assert draw.call_count==1 and scanner.shown is None
+    scanner.pending.put((scanner.epoch,None))
+    scanner.tick()
+    scanner.pending.put((scanner.epoch,result))
+    scanner.tick()
+    assert draw.call_count==2
+    scanner.pending.put((scanner.epoch,None))
+    scanner.tick()
+    assert scanner.shown is None

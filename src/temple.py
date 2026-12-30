@@ -3,6 +3,7 @@ import copy
 import tkinter as tk
 from PIL import ImageTk
 import strategy
+import temple_plans
 import theme
 from overlay import display_hotkey
 
@@ -92,6 +93,10 @@ def next_preview(s,result):
     draft["more"]=list(result["more"])
     draft["more"][i]=0
     draft["lit"]=[]
+    if s.get("goal")=="snake":
+        draft["snake_tip"]=i
+        if s.get("stages") and len(result["steps"])==1:
+            draft["hand"]=draft["stages"].pop(0)
     return draft
 
 
@@ -208,13 +213,77 @@ def symbol(c,x,y,k,size,exits=15):
         c.create_text(x,y,text="?",fill=theme.SOFT)
 
 
-def draw(app,area,s,result):
+RESTRICTIONS={
+    "occupied":("Клетка занята","Cell occupied"),
+    "unique":("Такая комната уже есть","Room already built"),
+    "unlit":("Нужна подсвеченная игрой клетка","Use a game-highlighted cell"),
+    "isolated":("Нет соседа, соединённого со входом","No neighbour connected to the entrance"),
+    "road":("Нужна соседняя дорога от входа","Requires an adjacent connected road"),
+    "orientation":("Дорога не направлена к соседней дороге","Road does not face the adjacent road"),
+    "outlet":("Выход коридора не направлен на генератор","Corridor must face the Dynamo"),
+    "smithy":("Кузница уже связана с мастерской големов","Smithy already has a Golem Works"),
+    "incompatible":("Нет совместимой соседней комнаты","No compatible neighbouring room"),
+    "branch":("Змейка не допускает развилку или отдельную ветку","Snake requires a single chain"),
+    "tip":("Продолжайте с конца предыдущего этапа","Continue at the previous tip"),
+    "unknown":("Сначала уточните клетку во вкладке «Храм»","Identify this cell in Temple first"),
+}
+
+
+def restriction(t,s,plan,n,i):
+    if i in s["unclear"]:return t(*RESTRICTIONS["unknown"])
+    code=plan["blocked"][n][i]
+    return t(*RESTRICTIONS[code]) if code else ""
+
+
+def efficiency(t,before,after):
+    def ratio(m):return f'{m["linked"]}/{m["rooms"]}' if m["rooms"] else "—"
+    return (t("Связано ","Linked ")+ratio(before)+" → "+ratio(after)
+            +f'   ·   III+  {before["high"]} → {after["high"]}')
+
+
+def stage_editor(parent,t,state,apply):
+    from tkinter import ttk
+    from dashboard import button,label
+    win=tk.Toplevel(parent,bg=theme.BG,padx=16,pady=14)
+    win.title(t("Змейка · будущие карты","Snake · future cards"))
+    win.transient(parent.winfo_toplevel())
+    label(win,t("План после текущей руки","Plan after current hand"),13,theme.ACCENT,True)
+    label(win,t("Задайте до трёх рук. Пустая рука завершает прогноз. Стрелки указывают выходы дорог.",
+                "Choose up to three hands. An empty hand ends the forecast. Arrows mark road exits."),10,theme.SOFT,pady=8)
+    cards=[None,{"k":"path"}]
+    cards.extend({"k":"path","exits":mask} for mask in (5,10,3,6,12,9,7,11,13,14))
+    cards.extend({"k":k} for k in NAMES if k not in ("path","atziri","architect","reward","legion","transcendent","water","mountain","grass","forest","swamp","desert"))
+    captions=["—"]+[name(t,c["k"])+(" "+"".join(a for d,a in enumerate("↗↘↙↖") if c.get("exits",15)&(1<<d)) if c["k"]=="path" else "") for c in cards[1:]]
+    fields=[]
+    for j in range(3):
+        group=tk.Frame(win,bg=theme.PANEL,padx=6,pady=5)
+        group.grid_columnconfigure(0,weight=1)
+        group.pack(side="left",padx=3,anchor="n")
+        label(group,t("Этап ","Stage ")+str(j+2),11,theme.MINT,True)
+        hand=(state.get("stages",[])+[[],[],[]])[j]
+        fields.append([])
+        for i in range(6):
+            f=ttk.Combobox(group,values=captions,width=24,state="readonly")
+            f.pack(pady=3)
+            f.current(cards.index(hand[i]) if i<len(hand) and hand[i] in cards else 0)
+            fields[-1].append(f)
+    def accept():
+        hands=[[cards[f.current()] for f in group if f.current()>0] for group in fields]
+        if [] in hands:hands=hands[:hands.index([])]
+        apply(copy.deepcopy(hands))
+        win.destroy()
+    button(group,t("Рассчитать","Calculate"),accept,True,side="bottom",pady=6)
+    win.grab_set()
+
+
+def draw(app,area,s,result,view=None):
     _,x,y,w,h=area
-    labels=app.labels
+    labels=view or app.labels
     labels.live_geometry=x,y,w,h
     try:labels.draw([])
     finally:del labels.live_geometry
     c=labels.canvas
+    c.delete("all")
     c.temple_matte=theme.BG
     c.road_images={}
     scale=max(.68,h/1440)
@@ -225,7 +294,11 @@ def draw(app,area,s,result):
         c.tag_lower(box,item)
     left=w-round(410*scale)
     tag(left,26*scale,objective(app.tr,s,result),theme.ACCENT,"w")
-    if result["steps"] and not s["unclear"] and not s["unsure"]:
+    if s["unclear"] or s["unsure"]:
+        tag(left,76*scale,app.tr("Проверьте распознавание в Храме","Check recognition in Temple"),theme.VIOLET,"w")
+        return
+    tag(left,(33+43*(len(result["steps"])+3))*scale,efficiency(app.tr,result["before"],result["after"]),theme.MINT,"w")
+    if result["steps"]:
         tag(left,(33+43*(len(result["steps"])+1))*scale,reason(app.tr,result["steps"][0],s.get("goal","rush")),theme.VIOLET,"w")
         if result.get("future"):
             preview=" → ".join(map(cell,result["future"][:4]))
@@ -253,18 +326,59 @@ def page(tools):
     s=copy.deepcopy(getattr(app,"temple_draft",getattr(app,"temple_seen",empty())))
     history=[]
     current={}
+    forecasts=[]
     selected=None
     editing=not bool(s["hand"])
     bar=row(tools.body,pady=(0,7))
     modes={}
     def mode(k):
         app.cfg["temple_goal"]=k
+        if k!="snake":s.pop("snake_tip",None)
         preferences.save(app.cfg)
         refresh()
     for k in GOALS:
         modes[k]=button(bar,title(t,k),lambda k=k:mode(k))
     key=display_hotkey(app.hotkeys["hotkey_temple"])
     label(bar,key+t("  ·  Скан в игре","  ·  Scan in game"),10,theme.MINT,True,side="right")
+    toolbar=row(tools.body,pady=(0,5))
+    detect=tk.BooleanVar(value=app.cfg.get("auto_temple",False))
+    def toggle_scan():
+        app.cfg["auto_temple"]=detect.get()
+        preferences.save(app.cfg)
+        if hasattr(app,"live"):
+            app.live.pause()
+            app.live.temple_muted=False
+    tk.Checkbutton(toolbar,text=t("Автоскан пульта","Auto-scan console"),command=toggle_scan,
+        variable=detect,bg=theme.BG,fg=theme.INK,activeforeground=theme.ACCENT,
+        activebackground=theme.BG,selectcolor=theme.FIELD).pack(side="left")
+    titlebox=tools.layout_name=ttk.Combobox(toolbar,width=17,values=list(temple_plans.layouts()))
+    titlebox.pack(side="left",padx=6)
+    titlebox.set(t("Мой храм","My Temple"))
+    def save_layout():
+        from tkinter import messagebox
+        key=titlebox.get().strip()
+        if key in temple_plans.layouts() and not messagebox.askyesno(t("Храм","Temple"),t("Заменить планировку?","Replace layout?"),parent=c):return
+        try:temple_plans.save(key,s)
+        except (ValueError,OSError):
+            note.config(text=t("Проверьте имя и данные","Check name and data"))
+            return
+        titlebox.config(values=list(temple_plans.layouts()))
+        note.config(text=t("Сохранено","Saved"))
+    def restore_layout():
+        try:data=temple_plans.restore(titlebox.get().strip())
+        except ValueError:
+            note.config(text=t("Планировка не найдена или повреждена","Missing or invalid layout"))
+            return
+        app.cfg["temple_goal"]=data["goal"]
+        preferences.save(app.cfg)
+        load(data)
+    def stages(hands):
+        remember()
+        s["stages"]=hands
+        mode("snake")
+    tools.save_layout=button(toolbar,t("Сохранить","Save"),save_layout)
+    tools.load_layout=button(toolbar,t("Открыть","Load"),restore_layout)
+    tools.stages=button(toolbar,t("Этапы змейки","Snake stages"),lambda:stage_editor(c,t,s,stages))
     foot=row(tools.body,side="bottom",pady=(6,0))
     def preview():
         plan=next_preview(s,current)
@@ -324,9 +438,21 @@ def page(tools):
             rank=places.get(i)
             best=rank==0
             border=theme.MINT if best else theme.ACCENT if rank is not None or k else theme.SELECT
+            blocked=not editing and selected is not None and rank is None and not k
+            if blocked:border="#494359"
             c.create_polygon(x-radius,y,x,y-radius,x+radius,y,x,y+radius,outline=border,
-                fill=theme.SELECT if k or best else theme.BG,width=2 if best else 1,dash=(3,2) if rank is not None and not best else ())
-        if current.get("future") and not editing and not s["unclear"] and not s["unsure"]:
+                fill=theme.SELECT if k or best else "#211f2d" if blocked else theme.BG,width=2 if best else 1,dash=(3,2) if rank is not None and not best else ())
+        if forecasts and not editing:
+            start=current["steps"][-1]["i"]
+            for j,stage in enumerate(forecasts):
+                route=[start]+[step["i"] for step in stage["steps"]]
+                if len(route)<2:break
+                color=(theme.VIOLET,theme.ACCENT,theme.MINT)[j]
+                c.create_line(*(v for i in route for v in centers[i]),fill=color,width=3,dash=(5,3),tags="stage")
+                start=route[-1]
+                x,y=centers[start]
+                c.create_text(x,y,text=str(j+2),fill=color,font=("Segoe UI",10,"bold"),tags="stage")
+        elif current.get("future") and not editing and not s["unclear"] and not s["unsure"]:
             route=[current["steps"][-1]["i"],*current["future"]]
             c.create_line(*(v for i in route for v in centers[i]),fill=theme.VIOLET,width=2,dash=(4,4))
         # Extend each road slightly past the shared edge to avoid hairline seams.
@@ -387,6 +513,22 @@ def page(tools):
         text.delete("1.0","end")
         def line(value,accent=False):
             text.insert("end",value+"\n","accent" if accent else "")
+        if i is not None and not editing and selected is not None:
+            why=restriction(t,s,current,selected,i)
+            if why:
+                line(cell(i)+" · "+why,True)
+                text.config(state="disabled")
+                return
+        if not s["unclear"] and not s["unsure"]:
+            after=forecasts[-1]["after"] if forecasts else current["after"]
+            line(efficiency(t,current["before"],after),True)
+            for title_,a,b in zip(t(BONUSES,EN_BONUSES),current["before"]["bonus"],after["bonus"]):
+                if a!=b:line(f"{title_}  {a}% → {b}%")
+            for j,stage in enumerate(forecasts,2):
+                cells=" → ".join(cell(step["i"]) for step in stage["steps"])
+                line(t("Этап ","Stage ")+str(j)+" · "+(cells or t("нет хода","blocked")),True)
+                for step in stage["steps"]:
+                    line(cell(step["i"])+"  "+name(t,step["k"])+f' · №{step["n"]+1}')
         if editing or selected is None:
             caption.config(text=name(t,keys[pick.current()]))
             line(t("ЛКМ ставит комнату, ПКМ убирает. Повторный клик меняет уровень.","Left click sets a room, right click clears it. Click again to change tier."))
@@ -417,7 +559,7 @@ def page(tools):
             line(t("Порядок для всей руки","Plan for all cards"),True)
             for j,a in enumerate(current["steps"],1):
                 line(f'{j}   {cell(a["i"])}   {name(t,a["k"])}   ·   №{a["n"]+1}')
-            if current.get("future") and not s["unclear"] and not s["unsure"]:
+            if not forecasts and current.get("future") and not s["unclear"] and not s["unsure"]:
                 line(t("Пунктир · прогноз для будущих карт","Dashed line · future cards preview"),True)
                 line(" → ".join(map(cell,current["future"][:6])))
         if s["goal"]=="rush":
@@ -439,10 +581,11 @@ def page(tools):
         history.append(copy.deepcopy(s))
         del history[:-40]
     def refresh(result=None):
-        nonlocal current
+        nonlocal current,forecasts
         last.config(state="normal" if hasattr(app,"temple_seen") else "disabled")
         configure(app,s)
         current=result or strategy.route(s)
+        forecasts=temple_plans.forecast(s,current)
         s["more"]=current["more"]
         tools.preview_temple.config(state="normal" if next_preview(s,current) else "disabled")
         app.temple_draft=copy.deepcopy(s)
@@ -475,6 +618,9 @@ def page(tools):
         nonlocal s,editing
         if history:
             s=history.pop()
+            if s.get("goal") in GOALS and s["goal"]!=app.cfg["temple_goal"]:
+                app.cfg["temple_goal"]=s["goal"]
+                preferences.save(app.cfg)
             editing=not s["hand"]
             refresh()
     def add():
@@ -508,12 +654,17 @@ def page(tools):
         if not editing:
             if e.num==3:undo();return
             if selected is None or not any(o["i"]==i for o in options()):
-                note.config(text=t("Эта клетка недоступна","Unavailable cell"))
+                details(i)
+                note.config(text=cell(i)+t(" · недоступно"," · unavailable"))
                 return
             remember()
             card=s["hand"].pop(selected)
             k=card["k"]
             s["exits"][str(i)]=card.get("exits",15)
+            if s["goal"]=="snake":
+                s["snake_tip"]=i
+                if not s["hand"] and s.get("stages"):
+                    s["hand"]=s["stages"].pop(0)
         else:
             k=keys[pick.current()] if e.num!=3 else None
             if k in ("key","architect") and k in s["board"] and s["board"][i]!=k:return
@@ -522,6 +673,7 @@ def page(tools):
                 s["more"][i]+=current["tier"][i]%4+1-current["tier"][i]
                 refresh()
                 return
+            s.pop("snake_tip",None)
             s["exits"].pop(str(i),None)
         s["more"][i]=0
         s["board"][i]=k
@@ -533,7 +685,7 @@ def page(tools):
         if i is not None:
             k=current["kind"][i]
             note.config(text=cell(i)+"   "+(name(t,k) if k else t("Свободно","Empty")))
-            if any(j["i"]==i for j in options()):details(i)
+            if not editing and selected is not None:details(i)
     hand.bind("<Button-1>",hand_click)
     hand.bind("<Button-3>",hand_click)
     pick.bind("<<ComboboxSelected>>",lambda e:select(None,True))

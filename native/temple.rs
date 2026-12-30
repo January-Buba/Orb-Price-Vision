@@ -291,6 +291,30 @@ impl Rules {
                 }
         })
     }
+    // Called only for cells rejected by the same placement rules as the search.
+    fn blocked(&self,v:&View,i:usize,c:Card) -> &'static str {
+        let room=&self.r[c.k];
+        if v.a.b[i]!=0 {return "occupied";}
+        if room.once && v.a.b.contains(&c.k) {return "unique";}
+        if room.free {return "unlit";}
+        if !self.near[i].iter().any(|&(j,_)|v.inside[j]) {return "isolated";}
+        let road=self.near[i].iter().any(|&(j,_)|v.inside[j] && v.a.b[j]==self.path);
+        if room.id=="generator" || c.k==self.path {
+            return if !road {"road"} else if c.k==self.path {"orientation"} else {"outlet"};
+        }
+        if room.id=="golem" && self.near[i].iter().any(|&(j,_)|v.inside[j]
+            && self.name(v.a.b[j])=="smithy" && self.near[j].iter().any(|&(x,_)|v.a.b[x]==c.k)) {
+            return "smithy";
+        }
+        "incompatible"
+    }
+    fn metrics(&self,v:&View) -> Value {
+        let rooms:Vec<_>=(0..81).filter(|&i|v.kind[i]!=0 && v.kind[i]!=self.path
+            && !self.r[v.kind[i]].biome && self.name(v.kind[i])!="reward").collect();
+        let linked=rooms.iter().filter(|&&i|v.inside[i]).count();
+        let high=rooms.iter().filter(|&&i|v.inside[i] && v.t[i]>=3).count();
+        json!({"rooms":rooms.len(),"linked":linked,"high":high,"bonus":self.bonus(v)})
+    }
     fn aims(&self, v: &View) -> Vec<(usize, &str)> {
         if self.goal == "vaults" {
             let mut a: Vec<_> = (0..81)
@@ -578,6 +602,13 @@ pub fn plan(s: &Value) -> Value {
         })
         .filter(|c| c.k > 0)
         .collect();
+    let prior=s["snake_tip"].as_u64().filter(|&i|i<81).map(|i|i as usize);
+    let mut blocked=vec![vec!["";81];6];
+    for &card in &hand {
+        for i in 0..81 {
+            blocked[card.n][i]=r.blocked(&v,i,card);
+        }
+    }
     let mut beams = vec![(0f64, v.clone(), hand.clone(), Vec::<(Card,usize)>::new())];
     let mut best = vec![];
     let mut future=Vec::new();
@@ -598,12 +629,18 @@ pub fn plan(s: &Value) -> Value {
                         let after = r.put(w, c, i);
                         if !r.r[c.k].free && !after.inside[i] {continue;}
                         if r.goal=="snake" {
-                            if let Some(&(_,tip))=steps.last() {
+                            if let Some(tip)=steps.last().map(|x|x.1).or(prior) {
                                 if !r.near[i].iter().any(|&(j,d)| j==tip &&
-                                    r.connected(&after.a,&after.kind,i,j,d)) {continue;}
+                                    r.connected(&after.a,&after.kind,i,j,d)) {
+                                    if depth==0 {blocked[c.n][i]="tip";}
+                                    continue;
+                                }
                             }
                         }
                         let gain = r.score(w, &after, i, c, &rest);
+                        if depth==0 {
+                            blocked[c.n][i]=if r.goal=="snake" && gain<0. {"branch"} else {""};
+                        }
                         spots.push((gain, i, after));
                     }
                 }
@@ -710,5 +747,5 @@ pub fn plan(s: &Value) -> Value {
         steps.push(json!({"progress":progress,"k":r.name(c.k),"n":c.n,"i":i,"tier":z.t[i],"ups":ups,"before":r.bonus(&w),"after":r.bonus(&z)}));
         w = z
     }
-    json!({"future":future,"choices":choices,"more":board.more.to_vec(),"steps":steps,"aims":aims,"valid":valid,"tier":v.t.to_vec(),"inside":v.inside.to_vec(),"kind":v.kind.iter().map(|&k|r.name(k)).collect::<Vec<_>>(),"bonus":r.bonus(&v)})
+    json!({"blocked":blocked,"before":r.metrics(&v),"after":r.metrics(&w),"future":future,"choices":choices,"more":board.more.to_vec(),"steps":steps,"aims":aims,"valid":valid,"tier":v.t.to_vec(),"inside":v.inside.to_vec(),"kind":v.kind.iter().map(|&k|r.name(k)).collect::<Vec<_>>(),"bonus":r.bonus(&v)})
 }

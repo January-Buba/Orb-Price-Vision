@@ -21,7 +21,7 @@ import price_floor
 
 INTERVAL=.35
 def automatic(cfg):
-    return any(cfg.get(key,False) for key in ("auto_ritual","auto_expedition","auto_mission","auto_reserve"))
+    return any(cfg.get(key,False) for key in ("auto_ritual","auto_expedition","auto_mission","auto_reserve","auto_temple"))
 
 
 def expedition_panel(img):
@@ -223,7 +223,7 @@ class Analyzer:
 def visual_key(result):
     if not result:
         return None
-    if result[0]=="mission":return result
+    if result[0] in ("mission","temple"):return result
     kind,grid,slots,rates=result
     return (kind,tuple(sorted((m["name"],m["count"],m["total"],m["rect"],
                               m.get("estimate",False)) for m in slots)),
@@ -232,7 +232,7 @@ def visual_key(result):
 
 def only_lost(new,old):
     """Same window, nothing new or changed, but some items are gone."""
-    if not old or new[0]=="mission" or new[0]!=old[0]:
+    if not old or new[0] in ("mission","temple") or new[0]!=old[0]:
         return False
     new,old=(set(visual_key(r)[1]) for r in (new,old))
     return new<old
@@ -358,6 +358,8 @@ class LiveScan:
         self.missed=False
         self.candidate=None
         self.monitor=None
+        self.temple_due=0
+        self.temple_muted=False
         self.epoch=0
         self.area=None
         self.knob=Knob(app.root,self.rect,self.move_to,self.keep)
@@ -412,6 +414,7 @@ class LiveScan:
             self.shown=None
 
     def pause(self):
+        if self.shown and self.shown[0]=="temple":self.temple_muted=True
         self.candidate=None
         self.click=None
         self.request=None
@@ -453,6 +456,7 @@ class LiveScan:
             if not app.cfg.get("hide_on_click",True) and y-oy>.22*h and not self.shown:return
             app.hide()
         self.pause()
+        self.temple_muted=False
         if left and automatic(app.cfg):
             self.request=(self.epoch,area,when+INTERVAL)
 
@@ -467,6 +471,14 @@ class LiveScan:
             if game_rect()==area and epoch==self.epoch:
                 with self.lock:
                     if mission_cfg is not None:
+                        if mission_cfg.get("auto_temple"):
+                            import strategy,temple
+                            state=strategy.scan(img)
+                            if state:
+                                temple.configure(self.app,state)
+                                result=("temple",state,strategy.route(state))
+                                return
+                    if mission_cfg and (mission_cfg.get("auto_reserve") or mission_cfg.get("auto_mission")):
                         import mission,army_field
                         groups=list(mission.grids(np.asarray(img.convert("L"))))
                         found=mission.scan(img,groups) if mission_cfg.get("auto_mission") else None
@@ -515,15 +527,23 @@ class LiveScan:
         self.token=app.root.after(125,self.tick)
         manual=getattr(app,"_scan_token",None)
         enabled=app.cfg["live_ritual"] or app.cfg["live_runes"] or automatic(app.cfg)
-        area=game_rect() if manual or self.monitor or getattr(app,"_army_reading",False) or app.cfg.get("auto_mission") or app.cfg.get("auto_reserve") or (enabled and app.ninja._cache) else None
+        area=game_rect() if manual or self.monitor or getattr(app,"_army_reading",False) or app.cfg.get("auto_mission") or app.cfg.get("auto_reserve") or app.cfg.get("auto_temple") or (enabled and app.ninja._cache) else None
         if area!=self.area:
             old=self.area
             self.area=area
+            self.temple_muted=False
             self.epoch+=1
             self.request=None
             self.clear()
             if manual and (old or not area):app.hide()
         if self.click:self.accept_click(area)
+        periodic=False
+        if (area and app.cfg.get("auto_temple") and not self.request and not self.busy
+                and not manual and not getattr(app,"_army_job",None)
+                and (not self.shown or self.shown[0]=="temple") and time.monotonic()>=self.temple_due):
+            periodic=True
+            self.request=(self.epoch,area,time.monotonic())
+            self.temple_due=time.monotonic()+1.25
         if self.request:
             epoch,target,due=self.request
             now=time.monotonic()
@@ -539,12 +559,32 @@ class LiveScan:
                         self.request=(self.epoch,area,now+.4)
                         return
                     self.busy=True
-                    self.thread=threading.Thread(target=self.work,args=(area,epoch,app.ninja,ritual,expedition,dict(cfg) if cfg.get("auto_mission") or cfg.get("auto_reserve") else None),daemon=True)
+                    scan_cfg={"auto_temple":True} if periodic else dict(cfg)
+                    self.thread=threading.Thread(target=self.work,args=(area,epoch,app.ninja,
+                        ritual and not periodic,expedition and not periodic,scan_cfg),daemon=True)
                     self.thread.start()
         if not self.pending.empty():
             epoch,result=self.pending.get()
             self.busy=False
             if area and epoch==self.epoch:
+                if result and result[0]=="temple":
+                    if not app.cfg.get("auto_temple") or self.temple_muted:return
+                    import temple
+                    self.temple_due=time.monotonic()+1.25
+                    if self.shown!=result:
+                        self.clear()
+                        _,state,plan=result
+                        previous=getattr(app,"temple_seen",None)
+                        draft=getattr(app,"temple_draft",None)
+                        app.temple_seen=state
+                        if not draft or draft==previous or (not draft["hand"] and not draft.get("stages")
+                                and not draft["unclear"] and draft["board"]==temple.empty()["board"]):
+                            app.temple_draft=state.copy()
+                        self.view.table=None
+                        temple.draw(app,area,state,plan,self.view)
+                        self.shown=result
+                    return
+                self.temple_muted=False
                 if result and result[0]=="reserve":
                     self.clear()
                     if not app.cfg.get("auto_reserve"):return
