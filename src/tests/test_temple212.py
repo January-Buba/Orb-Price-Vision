@@ -112,3 +112,27 @@ def test_autoscan_only_visible_console(monkeypatch):
     scanner.pending.put((scanner.epoch,None))
     scanner.tick()
     assert scanner.shown is None
+
+
+def test_snake_opening_restricts_choices_and_preserves_other_modes():
+    state=snake()
+    state["hand"]=[{"k":"path"}]
+    plan=strategy.route(state)
+    assert {c["i"] for c in plan["choices"][0]}=={75,77}
+    assert plan["blocked"][0][67]=="snake_start"
+    state["hand"]=[{"k":"path","exits":4}]
+    assert not strategy.route(state)["steps"]
+    for goal in ("rush","farm","money"):
+        state["goal"]=goal
+        assert strategy.route(state)["steps"][0]["i"]==67
+
+
+def test_snake_mirrored_start_and_continuation():
+    state=snake()
+    state["hand"][0]["exits"]=8
+    state["hand"]=state["hand"][:1]
+    result=strategy.route(state)
+    assert result["steps"][0]["i"]==77
+    state["board"][77]="path"
+    state["hand"]=[{"k":"path"}]*5
+    assert [s["i"] for s in strategy.route(state)["steps"]]==[78,79,80,71,62]

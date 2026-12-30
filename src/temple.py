@@ -61,7 +61,7 @@ def configure(app,s):
 
 def objective(t,s,r):
     goal=s.get("goal","rush")
-    if goal=="snake":return t("Змейка · цепочка без развилок","Snake · single chain")
+    if goal=="snake":return t("Змейка · старт D9 или F9","Snake · start at D9 or F9")
     if goal=="farm":return t("Улучшения комнат и бонусы Храма","Room upgrades and Temple bonuses")
     if goal=="money":
         n=len(s.get("prices",{}))
@@ -223,6 +223,7 @@ RESTRICTIONS={
     "outlet":("Выход коридора не направлен на генератор","Corridor must face the Dynamo"),
     "smithy":("Кузница уже связана с мастерской големов","Smithy already has a Golem Works"),
     "incompatible":("Нет совместимой соседней комнаты","No compatible neighbouring room"),
+    "snake_start":("Начните змейку с D9 или F9","Start the snake at D9 or F9"),
     "branch":("Змейка не допускает развилку или отдельную ветку","Snake requires a single chain"),
     "tip":("Продолжайте с конца предыдущего этапа","Continue at the previous tip"),
     "unknown":("Сначала уточните клетку во вкладке «Храм»","Identify this cell in Temple first"),

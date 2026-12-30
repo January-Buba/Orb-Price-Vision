@@ -1,7 +1,8 @@
 //! Temple routing. Rules and beam search adapted from Affixsmith 0.35.0 (MIT).
 use super::*;
 use std::collections::{HashSet, VecDeque};
-const START: usize = 76;
+const START: usize = 76; // E9
+const SNAKE_STARTS: [usize; 2] = [START-1, START+1]; // D9, F9
 type Cells = [usize; 81];
 #[derive(Clone, Copy)]
 struct Card {
@@ -417,7 +418,9 @@ impl Rules {
             // turn is blocked, the tip and free-space checks still apply.
             let parent=parents[0];
             let row=parent/9;
-            let west=(8-row)/2%2==0;
+            // The chain traced back to F9 follows the mirrored sweep.
+            let mirrored=tip==START && last==SNAKE_STARTS[1];
+            let west=((8-row)/2%2==0) != mirrored;
             let turn=if west {0} else {8};
             let follows=if row%2==1 || parent%9==turn {
                 i+9==parent
@@ -603,6 +606,8 @@ pub fn plan(s: &Value) -> Value {
         .filter(|c| c.k > 0)
         .collect();
     let prior=s["snake_tip"].as_u64().filter(|&i|i<81).map(|i|i as usize);
+    // Keep existing scanned/saved routes intact. Only restrict a new chain.
+    let opening=r.goal=="snake" && !r.near[START].iter().any(|&(j,_)| v.inside[j]);
     let mut blocked=vec![vec!["";81];6];
     for &card in &hand {
         for i in 0..81 {
@@ -629,6 +634,10 @@ pub fn plan(s: &Value) -> Value {
                         let after = r.put(w, c, i);
                         if !r.r[c.k].free && !after.inside[i] {continue;}
                         if r.goal=="snake" {
+                            if opening && depth==0 && !SNAKE_STARTS.contains(&i) {
+                                blocked[c.n][i]="snake_start";
+                                continue;
+                            }
                             if let Some(tip)=steps.last().map(|x|x.1).or(prior) {
                                 if !r.near[i].iter().any(|&(j,d)| j==tip &&
                                     r.connected(&after.a,&after.kind,i,j,d)) {
