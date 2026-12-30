@@ -9,13 +9,17 @@ import webbrowser
 VERSION="3.0.0"
 REPO="January-Buba/Orb-Price-Vision"
 
-def newer(data):
+def _stable_tag(data):
     if not isinstance(data,dict) or data.get("draft") or data.get("prerelease"):
         return
     tag=data.get("tag_name")
     if not isinstance(tag,str) or not re.fullmatch(r"v?\d{1,6}\.\d{1,6}\.\d{1,6}",tag):
         return
-    if tuple(map(int,tag.lstrip("v").split(".")))>tuple(map(int,VERSION.split("."))):
+    return tag
+
+def newer(data):
+    tag=_stable_tag(data)
+    if tag and tuple(map(int,tag.lstrip("v").split(".")))>tuple(map(int,VERSION.split("."))):
         return tag
 
 def tag_version(tags):
@@ -28,11 +32,14 @@ def latest():
         connection.request("GET",f"/repos/{REPO}/releases/latest",
                            headers={"User-Agent":"OrbPriceVision/"+VERSION,"Accept":"application/vnd.github+json"})
         response=connection.getresponse()
-        if response.status==200:
-            return newer(json.loads(response.read(512*1024)))
+        if response.status!=200:
+            raise http.client.HTTPException(f"Release check returned {response.status}")
+        data=json.loads(response.read(512*1024))
+        if not _stable_tag(data):
+            raise ValueError("Missing or invalid stable release tag")
+        return newer(data)
     finally:
         connection.close()
-    return None
 
 
 def open_release(app):
@@ -47,33 +54,39 @@ def badge(app):
         cursor="hand2")
     app.version_badge.bind("<Button-1>",lambda e:open_release(app))
 
+def _set_release(app,tag):
+    if getattr(app,"new_release",None)==tag:
+        return
+    app.new_release=tag
+    if getattr(app,"preview",None):
+        app.preview.next_snapshot=0
+    badge(app)
+
 def check(app):
     """Run on the Tk thread. A release check is subject to the network switch."""
     if getattr(app,"release_timer",None):
         app.root.after_cancel(app.release_timer)
     app.release_timer=app.root.after(6*3600*1000,lambda:check(app))
     if not app.cfg["network"]:
-        if getattr(app,"new_release",None):
-            app.new_release=None
-            badge(app)
+        _set_release(app,None)
         return
     if getattr(app,"checking_release",False):return
     app.checking_release=True
     queue=SimpleQueue()
+    failed=object()  # None means a successful check found no update.
     def worker():
         try:
-            queue.put(latest())
+            tag=latest()
         except (OSError,ValueError,http.client.HTTPException):
-            queue.put(None)
+            tag=failed
+        queue.put(tag)
     def finish():
         if queue.empty():
             app.root.after(250,finish)
             return
         app.checking_release=False
         tag=queue.get()
-        if tag and app.cfg["network"]:
-            app.new_release=tag
-            if getattr(app,"preview",None):app.preview.next_snapshot=0
-            badge(app)
+        if tag is not failed and app.cfg["network"]:
+            _set_release(app,tag)
     threading.Thread(target=worker,daemon=True).start()
     app.root.after(250,finish)
