@@ -114,6 +114,21 @@ pub unsafe extern "C" fn scan_v1(
     count as i32
 }
 
+// Keep the pixel stride and colour mode constant in the hot loop so LLVM
+// can vectorize the comparisons. All differences have positive thresholds.
+fn background_mask<const C: usize, const NAVY_ONLY: bool>(rgb: &[u8], mask: &mut [u8]) {
+    for (px, bit) in rgb.chunks_exact(C).zip(mask.iter_mut()) {
+        let (r, g, b) = (px[0], px[1], px[2]);
+        let navy = (b > 22) & (b < 115) & (b.saturating_sub(r) > 14)
+            & (b.saturating_sub(g) > 8) & (r < 48);
+        let red = (r >= 28) & (r < 75) & (g < 20) & (b < 20)
+            & (r.saturating_sub(g) > 22) & (r.saturating_sub(b) > 22);
+        let gold = (r >= 42) & (r < 118) & (g >= 26) & (g < 78) & (b < 48)
+            & (r.saturating_sub(g) > 14) & (g.saturating_sub(b) > 8);
+        *bit = (navy | (!NAVY_ONLY & (red | gold))) as u8;
+    }
+}
+
 /// Safety: src contains w*h*channels bytes. Output is w*h bytes for mask mode,
 /// or (w+1)*(h+1) aligned u32 values for summed-area mode, with no aliasing.
 #[no_mangle]
@@ -138,27 +153,26 @@ pub unsafe extern "C" fn background_v2(
     }
     let summed = mode & 1 != 0;
     let rgb = slice::from_raw_parts(src, w * h * channels);
-    let mut owned = if summed { vec![0; w * h] } else { Vec::new() };
-    let mask = if summed {
-        owned.as_mut_slice()
-    } else {
-        slice::from_raw_parts_mut(out, w * h)
+    let classify: fn(&[u8], &mut [u8]) = match (channels, mode >= 2) {
+        (3, false) => background_mask::<3, false>,
+        (3, true) => background_mask::<3, true>,
+        (_, false) => background_mask::<4, false>,
+        (_, true) => background_mask::<4, true>,
     };
-    for (px, bit) in rgb.chunks_exact(channels).zip(mask.iter_mut()) {
-        let (r, g, b) = (px[0] as i32, px[1] as i32, px[2] as i32);
-        let navy = (b > 22) & (b < 115) & (b - r > 14) & (b - g > 8) & (r < 48);
-        let red = (r >= 28) & (r < 75) & (g < 20) & (b < 20) & (r - g > 22) & (r - b > 22);
-        let gold =
-            (r >= 42) & (r < 118) & (g >= 26) & (g < 78) & (b < 48) & (r - g > 14) & (g - b > 8);
-        *bit = (navy | ((mode < 2) & (red | gold))) as u8;
-    }
     if summed {
-        let table = slice::from_raw_parts_mut(out as *mut u32, (w + 1) * (h + 1));
-        table[..w + 1].fill(0);
-        for y in 1..=h {
-            table[y * (w + 1)] = 0;
+        // Only the previous sum row and the current mask row are needed.
+        let stride = w + 1;
+        let table = slice::from_raw_parts_mut(out as *mut u32, stride * (h + 1));
+        table[..stride].fill(0);
+        let mut row = vec![0; w];
+        for (y, pixels) in rgb.chunks_exact(w * channels).enumerate() {
+            classify(pixels, &mut row);
+            let pair = &mut table[y * stride..(y + 2) * stride];
+            pair[stride] = 0;
+            integral(&row, w, pair);
         }
-        integral(mask, w, table);
+    } else {
+        classify(rgb, slice::from_raw_parts_mut(out, w * h));
     }
     0
 }

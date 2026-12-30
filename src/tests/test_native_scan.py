@@ -59,3 +59,33 @@ def test_dim_reward_requires_shape_and_edges():
     faint=templates[1].convert("L").point(lambda x:x//3).convert("RGB")
     assert panels.dim_gear(faint,["a","b","c"],matrix,[0,1,2])[0]=="b"
     assert not panels.dim_gear(Image.new("RGB",(32,32),"black"),["a","b","c"],matrix,[0,1,2])
+
+
+def test_integral_cache_keeps_only_last_two_frames(monkeypatch):
+    from PIL import Image
+    cache = {}
+    monkeypatch.setattr(stash_scan, "_SLOT_BG_II_CACHE", cache)
+    frames = [Image.new("RGB", (43, 7), (0, 0, b)) for b in (22, 23, 114, 115)]
+    tables = [stash_scan._slot_bg_integral(frame)[0] for frame in frames]
+    assert [table[-1, -1] for table in tables] == [0, 301, 301, 0]
+    assert list(cache) == [id(frame) for frame in frames[-2:]]
+    assert stash_scan._slot_bg_integral(frames[-2])[0] is tables[-2]
+
+
+def test_empty_reward_panel_needs_no_integral(monkeypatch):
+    from PIL import Image
+    monkeypatch.setattr(stash_scan, "_slot_bg_integral",
+                        lambda img: pytest.fail("No slots to refine"))
+    assert stash_scan.detect_slots(Image.new("RGB", (640, 360)), include_unsnapped=True) == []
+
+
+@pytest.mark.parametrize("channels", [3, 4])
+def test_navy_integral_odd_rows(channels):
+    if not native_scan.scanner():
+        pytest.skip("Optional native module missing")
+    rgb = np.random.default_rng(31).integers(0, 128, (37, 83, channels), dtype=np.uint8)
+    r, g, b = rgb[:, :, :3].astype(np.int16).transpose(2, 0, 1)
+    mask = (b > 22) & (b < 115) & (b-r > 14) & (b-g > 8) & (r < 48)
+    assert np.array_equal(native_scan.background(rgb, navy=True), mask)
+    expected = np.pad(mask.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+    assert np.array_equal(native_scan.background(rgb, summed=True, navy=True), expected)

@@ -3184,7 +3184,7 @@ def detect_slots(img, region=(0.0, 0.105, 0.262, 0.86),
                    for u in uniq):
             uniq.append(s)
     snapped = _refine_slots(img, uniq, scale)
-    if not include_unsnapped:
+    if not include_unsnapped or not uniq:
         return snapped
     ii, (mh, mw) = _slot_bg_integral(img)
 
@@ -3264,6 +3264,10 @@ def _slot_bg_integral(img):
         hit = _SLOT_BG_II_CACHE.get(id(img))
         if hit is not None and hit[0] is img:
             return hit[1]
+        # Evict before allocating another full-size table. Keep the
+        # previous frame available to any overlapping inventory scan.
+        if len(_SLOT_BG_II_CACHE) >= 2:
+            del _SLOT_BG_II_CACHE[next(iter(_SLOT_BG_II_CACHE))]
         np = _require_numpy()
         import native_scan
         pixels=np.asarray(img)
@@ -3273,8 +3277,6 @@ def _slot_bg_integral(img):
             mask = _slot_bg_mask_array(pixels)
             ii = np.zeros((shape[0]+1,shape[1]+1),dtype=np.int32)
             ii[1:,1:] = np.cumsum(np.cumsum(mask,axis=0,dtype=np.int32),axis=1,dtype=np.int32)
-        if len(_SLOT_BG_II_CACHE) > 2:
-            _SLOT_BG_II_CACHE.clear()
         _SLOT_BG_II_CACHE[id(img)] = (img, (ii, shape))
         return ii, shape
 
