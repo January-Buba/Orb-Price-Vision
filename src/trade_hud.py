@@ -1,4 +1,5 @@
 """In-game price check. All Tk operations run on the overlay thread."""
+from bisect import bisect_left
 import re
 import threading
 import time
@@ -719,30 +720,30 @@ class TradeHUD:
         self.label(bar,t("История цен","Price history"),theme.ACCENT,True,side="left",padx=8)
         for n,title in [(30,t("30 д","30d")),(7,t("7 д","7d")),(1,t("24 ч","24h"))]:
             self.button(bar,title,lambda n=n:self.history(n,unit),days==n,side="right")
-        groups=market_history.lookup(self.history_key)
+        now = int(time.time())
+        groups = market_history.timeline(self.history_key, now=now)
         if not groups:
             self.label(self.row(),t("Нет сохранённых цен за 30 дней","No saved prices in 30 days"),padx=6)
             return
         if unit not in groups:
-            unit=max(groups,key=lambda u:groups[u][-1][0])
+            unit=max(groups,key=lambda u:groups[u][-1].stamp)
         bar=self.row()
         labels={"div":t("Бож.","div"),"chaos":t("Хаос","chaos"),"ex":t("Возв.","ex")}
         for u in groups:
             self.button(bar,labels.get(u,u),lambda u=u:self.history(days,u),u==unit)
-        now=time.time()
-        points=[p for p in groups[unit] if p[0]>=now-days*86400]
+        points = [p for p in groups[unit] if p.stamp >= now - days * market_history.DAY]
         if not points:
             self.label(bar,t("Нет данных за период","No samples in this period"),side="right",padx=6)
             return
         if len(points)>1:
-            change=(points[-1][1]/points[0][1]-1)*100
+            change=points[-1].change(points[0])
             self.label(bar,f"{change:+.1f}%  "+t("от первой точки","since first sample"),theme.ACCENT,True,side="right",padx=8)
         else:
             self.label(bar,t("Первая точка","First sample"),theme.SOFT,side="right",padx=8)
         px=lambda v:round(v*self.scale)
         c=tk.Canvas(self.parent,width=self.width,height=px(160),bg=theme.PANEL,highlightthickness=0)
         c.pack(fill="x")
-        values=[p[1] for p in points]
+        values=[p.median for p in points]
         low,high=min(values),max(values)
         left,right=px(76),self.width-px(16)
         def y(v):
@@ -755,24 +756,70 @@ class TradeHUD:
             stamp=now-(1-frac)*span
             c.create_text(left+(right-left)*frac,px(144),anchor=anchor,fill=theme.SOFT,
                           text=time.strftime("%H:%M" if days==1 else "%d.%m",time.localtime(stamp)))
-        coords=[(right-(now-stamp)/span*(right-left),y(v)) for stamp,v,_ in points]
-        if len(coords)>1:
-            c.create_line(*coords,fill=theme.ACCENT,width=px(2))
+        coords = [(right - (now - p.stamp) / span * (right - left), y(p.median))
+                  for p in points]
+        for i in range(1, len(coords)):
+            gap = points[i].stamp // 900 - points[i-1].stamp // 900 > 1
+            c.create_line(*coords[i-1], *coords[i], fill=theme.SOFT if gap else theme.ACCENT,
+                          width=px(2), dash=(3, 5) if gap else ())
         for x,h in coords:
             c.create_oval(x-3,h-3,x+3,h+3,fill=theme.ACCENT,outline="")
-        info=self.label(self.row(),"",theme.INK,True,padx=6)
+        info = self.label(self.row(), "", theme.INK, True, padx=6)
+        delta = self.label(self.row(), "", theme.SOFT, True, padx=6)
+        quality = self.label(self.row(), "", theme.SOFT, padx=6)
+        for label in (info, delta, quality):
+            label.config(wraplength=self.width - px(16))
+
+        def date(point):
+            return time.strftime("%d.%m %H:%M", time.localtime(point.stamp))
+
         def show(i):
-            stamp,value,count=points[i]
+            point = points[i]
             x,h=coords[i]
             c.delete("cursor")
             c.create_oval(x-5,h-5,x+5,h+5,outline=theme.INK,width=2,tags="cursor")
-            info.config(text=time.strftime("%d.%m  %H:%M",time.localtime(stamp))+
-                        f"    ·    {value:g} {labels.get(unit,unit)}    ·    "+t("Продавцов","Sellers")+f"  {count}")
-        show(-1)
-        c.bind("<Motion>",lambda e:show(min(range(len(coords)),key=lambda i:abs(coords[i][0]-e.x))))
-        c.bind("<Leave>",lambda e:show(-1))
-        self.label(self.row(),t("Медиана первой страницы · те же фильтры · шаг 15 мин",
-                                "First-page median · same filters · 15 min intervals"),theme.SOFT,padx=6)
+            info.config(text=f"{date(point)}   ·   {point.median:g} {labels.get(unit, unit)}   ·   " +
+                        t("Учтено", "Sample size") + f" {point.count}")
+            if i == 0:
+                delta.config(text=t("Первая точка периода", "First sample in period"), fg=theme.SOFT)
+                quality.config(text="")
+                return
+            previous = points[i-1]
+            change = point.change(previous)
+            if change == 0:
+                movement, color = t("Без изменений", "Unchanged"), theme.SOFT
+            else:
+                arrow, color = ("↑", theme.MINT) if change > 0 else ("↓", theme.VIOLET)
+                percent = "<0.1" if abs(change) < .1 else f"{abs(change):.1f}"
+                movement = f"{arrow} {percent}%"
+            delta.config(text=t("Было", "Previous") + f" {date(previous)}   ·   " +
+                         f"{previous.median:g} {labels.get(unit, unit)}   ·   {movement}", fg=color)
+            level = point.reliability(previous)
+            levels = t(("низкая", "средняя", "высокая"), ("low", "medium", "high"))
+            confidence = levels[level] if level is not None else t("нет данных", "unknown")
+            caption = t("Надёжность сравнения", "Comparison confidence") + " · " + confidence
+            if point.partial or previous.partial:
+                caption += t(" · часть рынка", " · partial sample")
+            quality.config(text=caption)
+
+        last = len(points) - 1
+        xs = [x for x, _ in coords]
+        selected = last
+
+        def hover(event):
+            nonlocal selected
+            i = min(last, bisect_left(xs, event.x)) if event else last
+            if event and i and event.x - xs[i-1] < xs[i] - event.x:
+                i -= 1
+            if i != selected:
+                show(i)
+                selected = i
+
+        show(last)
+        c.bind("<Motion>", hover)
+        c.bind("<Leave>", lambda e: hover(None))
+        self.label(self.row(), t("Медиана первой страницы · пунктир — пропуски",
+                                 "First-page median · dashed lines mark gaps"), theme.SOFT, padx=6)
 
     def countdown(self,label):
         if not self.alive() or not label.winfo_exists():return
@@ -1130,11 +1177,13 @@ class TradeHUD:
                 batch,cached=result
                 if key and batch and not cached:
                     try:
-                        groups={}
-                        for q in batch:
-                            groups.setdefault(q.price.split()[1],[]).append(q)
-                        bands=[(unit,price_bands(rows,{})[0][0]) for unit,rows in groups.items()]
-                        if not more:market_history.record(key,bands)
+                        if not more:
+                            groups = {}
+                            for q in batch:
+                                groups.setdefault(q.price.split()[1], []).append(q)
+                            bands = [(unit, price_bands(rows, {})[0][0]) for unit, rows in groups.items()]
+                            partial = getattr(batch, "total", 0) > len(batch) or bool(getattr(batch, "remaining", 0))
+                            market_history.record(key, bands, partial=partial)
                         affix_prices.record(league,item,batch)
                     except Exception:
                         import logging
