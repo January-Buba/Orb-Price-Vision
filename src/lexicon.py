@@ -42,7 +42,7 @@ def matches(query,name):
     return query in fold(name) or query in fold(display(name))
 
 
-HEADERS={"класс предметов":"Item Class","класс предмета":"Item Class","редкость":"Rarity",
+HEADERS={"stack size":"Stack Size","класс предметов":"Item Class","класс предмета":"Item Class","редкость":"Rarity",
          "уровень предмета":"Item Level","качество":"Quality","гнезда":"Sockets",
          "размер стопки":"Stack Size","уровень":"Level","требования":"Requirements",
          "требуется":"Requires","броня":"Armour","уклонение":"Evasion Rating",
@@ -68,7 +68,13 @@ def normalize_clipboard(text):
             if field=="Rarity":
                 val=RARITIES.get(fold(val),val)
             if field=="Stack Size":
-                val="".join(val.split())
+                # Strip thousands separators only in complete groups. Never
+                # turn malformed input such as "1,5" into a stack of 15.
+                parts = [part.strip() for part in val.split("/")]
+                if len(parts) == 2 and all(re.fullmatch(
+                        r"\d{1,9}|\d{1,3}(?:[,\u00a0\u202f ]\d{3}){1,2}", part)
+                        for part in parts):
+                    val = "/".join(re.sub(r"\D", "", part) for part in parts)
             line=field+": "+val
         elif re.fullmatch(r"неопознано\s*\(ранг\s*\d+\)",fold(line)):
             line="Unidentified"

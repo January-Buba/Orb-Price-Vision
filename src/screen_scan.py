@@ -63,8 +63,13 @@ class ScanUnavailable(Exception):
 
 import lexicon
 OCR_LANGUAGE="ru"
+# At most six digits, optionally grouped as in "1,234" or "1 234".
+# Do not read part of a decimal, fraction or longer grouped number.
+_COUNT_NUMBER = r"(?:\d{1,3}[,\u00a0\u202f ]\d{3}|\d{1,6})"
+_COUNT_TOKEN = rf"(?:[xх×]\s*{_COUNT_NUMBER}|{_COUNT_NUMBER}\s*[xх×])"
 _COUNT_RE = re.compile(
-    r"(?<!\w)(?:[xх×]\s*(\d{1,6})|(\d{1,6})\s*[xх×])(?!\w)", re.I)
+    rf"(?<!\w)(?<!\d[.,/\s]){_COUNT_TOKEN}(?!\w|[.,/\s]\d)", re.I)
+_GLUED_COUNT_RE = re.compile(rf"^{_COUNT_TOKEN}|{_COUNT_TOKEN}$", re.I)
 _NON_WORD_RE = re.compile(r"[^а-яa-z0-9 ]+")
 
 
@@ -125,12 +130,19 @@ def build_name_index(categories: dict) -> dict:
     return index
 
 
-def _extract_count(line: str) -> tuple[str, int]:
-    """Pull a stack count like 'x3' / '3x' out of a line (best effort)."""
+def _extract_count(line: str, norm_names=()) -> tuple[str, int]:
+    """Accept an attached multiplier only at the edge of a known item name."""
     m = _COUNT_RE.search(line)
     if not m:
-        return line, 1
-    count = int(m.group(1) or m.group(2))
+        # OCR sometimes drops a space ("3xGreater Chaos Orb"). Require
+        # the whole remainder to match so e.g. "Box3" cannot triple a price.
+        m = _GLUED_COUNT_RE.search(line)
+        if not m:
+            return line, 1
+        remainder = _normalize(line[:m.start()] + line[m.end():])
+        if not any(norm == remainder for norm, _, _ in norm_names):
+            return line, 1
+    count = int(re.sub(r"\D", "", m.group()))
     cleaned = (line[:m.start()] + " " + line[m.end():]).strip()
     return cleaned, max(count, 1)
 
@@ -566,7 +578,7 @@ def match_lines(lines: list, name_index: dict,
         # s'<Capital> before normalizing joins them into
         # "fenumusrune", which matches nothing.
         raw = re.sub(r"([a-z])['’‘`´ʼʹ′]([A-Z])", r"\1' \2", raw)
-        cleaned, count = _extract_count(raw.strip())
+        cleaned, count = _extract_count(raw.strip(), norm_names)
         norm_line = _normalize(cleaned)
         if len(norm_line) < 4:
             continue

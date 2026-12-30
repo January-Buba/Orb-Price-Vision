@@ -42,6 +42,16 @@ def test_counts_1080():
         assert got == int(digits), (digits, got)
 
 
+def test_four_digit_stack_edge():
+    for value in (1000, 1119, 1234, 2468, 4999, 5000):
+        cell = _cell_1080(str(value))
+        assert s.read_stack_count(cell) == value
+        assert s._stack_crop(cell, "tl").size == (33, 18)
+    cell = _cell_1080("111")
+    cell.paste((240, 240, 240), (34, 3, 39, 14))
+    assert s.read_stack_count(cell) == 111
+
+
 def test_ocr_tile_canonical_height():
     crop = Image.new("RGB", (32, 18), (10, 10, 40))  # 1080p crop
     prepped = s._prep_count_crop(crop)

@@ -2374,7 +2374,7 @@ def grid_from_config(cfg: dict) -> dict | None:
 # Stack-number OCR (best effort)
 # --------------------------------------------------------------------------
 
-def _stack_crop(cell_rgb, corner: str):
+def _stack_box(cell_rgb, corner: str):
     """Clamped stack-number corner crop, or None for degenerate cells.
 
     Regression fix: a tiny/odd cell made ch=0 and PIL crop raised
@@ -2394,19 +2394,25 @@ def _stack_crop(cell_rgb, corner: str):
         box = (0, h - ch, cw, h)
     if box[2] <= box[0] or box[3] <= box[1]:
         return None
-    return cell_rgb.crop(box)
+    return box
+
+
+def _stack_crop(cell_rgb, corner: str):
+    box = _stack_box(cell_rgb, corner)
+    return cell_rgb.crop(box) if box is not None else None
 
 
 def _parse_stack_value(text: str) -> int | None:
-    digits = re.sub(r"\D", "", text or "")
+    # Validate the joined tile before removing thousands separators.
+    # Otherwise "7/10" becomes 710 and "2.5" becomes 25.
+    if not re.fullmatch(r"\d{1,4}|\d[, \u00a0\u202f]\d{3}", text or ""):
+        return None
+    digits = re.sub(r"\D", "", text)
     # Sanity cap: special-tab stacks can be big (631 Exalted seen),
     # but 5+ digit reads are OCR fragment joins gone wrong
     # (Essence tab once summed to x166 from misreads).
-    if digits and len(digits) <= 4:
-        value = int(digits)
-        if 1 < value <= 5000:
-            return value
-    return None
+    value = int(digits)
+    return value if 1 <= value <= 5000 else None
 
 
 def _prep_count_crop(crop, denoise: bool = False):
@@ -2552,18 +2558,27 @@ def _digit_scores(cell_rgb, floor=140, on_line=False):
     components off the digits' text line (bits of a bright icon).
     """
     try:
-        crop = _stack_crop(cell_rgb, "tl")
-        if crop is None:
+        box = _stack_box(cell_rgb, "tl")
+        if box is None:
             return None
         Image = _require_pil()
         np = _require_numpy()
-        a = np.asarray(crop.convert("RGB")).astype(np.int16)
+        # A fourth digit can straddle the normal OCR crop (33 px for
+        # a 54 px cell). Finish strokes touching that edge, but ignore
+        # isolated highlights starting beyond it. Keep OCR tile sizes fixed.
+        _, _, edge, height = box
+        right = min(cell_rgb.width, edge + round(cell_rgb.width * .13))
+        strip = cell_rgb.crop((0, 0, right, height))
+        a = np.asarray(strip.convert("RGB")).astype(np.int16)
         mn, mx = a.min(axis=2), a.max(axis=2)
-        ink = _digit_components_only((mn > floor) & ((mx - mn) < 45))
-        comps = _ink_components(ink)
+        bright = (mn > floor) & ((mx - mn) < 45)
+        if not bright[:, edge - 1].any():
+            bright = bright[:, :edge]
+        ink = _digit_components_only(bright)
+        comps = [c for c in _ink_components(ink) if c[0] < edge]
         if on_line:
-            comps = [c for c in comps if c[1] <= .45 * crop.height
-                     and c[3] >= .75 * crop.height]
+            comps = [c for c in comps if c[1] <= .45 * height
+                     and c[3] >= .75 * height]
         if not comps or len(comps) > 4:
             return None
         templates = _digit_templates()
@@ -2703,8 +2718,8 @@ def _counts_from_boxes(boxes, prepped, tile_w, tile_h, cols,
     """
     fragments: dict[tuple[int, int], list[tuple[float, str]]] = {}
     for text, bx, by, bw, bh in boxes or []:
-        digits = re.sub(r"\D", "", text or "")
-        if not digits:
+        fragment = (text or "").strip()
+        if not fragment:
             continue
         cx, cy = bx + bw / 2, by + bh / 2
         col, row = int(cx // tile_w), int(cy // tile_h)
@@ -2713,7 +2728,7 @@ def _counts_from_boxes(boxes, prepped, tile_w, tile_h, cols,
         n = (row % content_rows) * cols + col
         if 0 <= n < len(prepped):
             fragments.setdefault((prepped[n][0], row),
-                                 []).append((bx, digits))
+                                 []).append((bx, fragment))
     candidates: dict[int, list[tuple[int, int]]] = {}
     for (i, row), frags in fragments.items():
         joined = "".join(d for _x, d in sorted(frags))
@@ -2725,6 +2740,12 @@ def _counts_from_boxes(boxes, prepped, tile_w, tile_h, cols,
         tally: dict[int, list[int]] = {}
         for row, value in votes:
             tally.setdefault(value, []).append(row)
+        # A lone 1 can be an incomplete read. Repeated ones must still
+        # vote, otherwise [1, 11, 1] would inflate a single item to 11.
+        if len(tally.get(1, ())) == 1:
+            del tally[1]
+        if not tally:
+            continue
         # Most votes wins; tie -> value from the earliest sheet row.
         found[i] = max(tally, key=lambda v: (len(tally[v]),
                                              -min(tally[v])))
@@ -2902,9 +2923,10 @@ def ocr_stack_counts(cell_imgs, ocr_boxes_fn=None,
     # (single-tile sheets return 0 words) — only use it when the
     # template reader + batched OCR read nothing at all.
     if all(c == 1 for c in counts) and priority is not None:
-        order = [i for i in priority if 0 <= i < len(cell_imgs)]
+        unread_set = set(pending)
+        order = [i for i in priority if i in unread_set]
     elif all(c == 1 for c in counts):
-        order = list(range(len(cell_imgs)))
+        order = list(pending)
     else:
         order = []
     if order and len(cell_imgs) > 1:
