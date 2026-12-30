@@ -138,7 +138,7 @@ a.save()
 a.save()
 assert len(a.offers)==1 and "0 / 1" in a.summary["text"],a.summary["text"]
 a.preset(.9)
-assert "1 / 1" in a.summary["text"] and "Медиана" in a.summary["text"]
+assert "1 / 1" in a.summary["text"] and all(k in a.summary["text"] for k in ("Мин. ", "Средняя ", "Оценка ", "Учтено 1")),a.summary["text"]
 assert "95 (-5)" in a.deltas["explicit.stat_3299347043"]["text"]
 with patch("appraisal.webbrowser.open") as opened:
     a.search_button.invoke()
@@ -187,10 +187,12 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     assert not browser.called and not app.win.winfo_ismapped() and not app.trade_btn.winfo_ismapped()
     hud_style=main.desktop.u.GetWindowLongW(main.desktop.u.GetParent(app.root.winfo_id()),-20)
     assert hud_style & 0x80 and not hud_style & 0x40000
-    assert len(view.results.winfo_children())==3
-    band=view.results.winfo_children()[0]
-    assert isinstance(band,tk.Canvas)
-    assert any(band.itemcget(i,"text") in ("Цена лотов","Listing price") for i in band.find_all() if band.type(i)=="text")
+    canvases=[w for w in view.results.winfo_children() if isinstance(w,tk.Canvas)]
+    def texts(canvas):
+        return {canvas.itemcget(i,"text") for i in canvas.find_all() if canvas.type(i)=="text"}
+    assert {"Минимум","Оценка · медиана","Средняя"} <= texts(canvases[0])
+    assert {"Продавец","Цена"} <= texts(canvases[1])
+    assert len(view.batch)==1 and view.batch[0].price=="10 chaos"
     def click(text):
         for frame in view.parent.winfo_children():
             for child in frame.winfo_children():
@@ -311,7 +313,8 @@ def controls(parent):
             yield child
         yield from controls(child)
 switches=list(controls(app.main))
-assert len(switches)==len(modules.MODULES)+4==10
+assert len(switches)==len(modules.MODULES)+8==14
+assert [w["text"] for w in switches[-4:]]==["Храм Атзири","Армия","Прогноз на карте","Резерв в крепости"]
 assert all(w.winfo_ismapped() and w.winfo_rooty()+w.winfo_height()<=app.win.winfo_rooty()+app.win.winfo_height() for w in switches)
 for switch,(key,*_) in zip(switches,modules.MODULES+(("auto_ritual",),("auto_expedition",),("reward_refresh",),("expedition_list",))):
     previous=app.cfg[key]

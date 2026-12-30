@@ -75,6 +75,27 @@ def test_catalog_to_ctrl_f(tmp_path, monkeypatch):
         assert result["total_value"] == 2.5
 
 
+def test_dense_lineage_slot_and_dim_placeholder(tmp_path):
+    import numpy as np
+    # Dense icon, bright centre, very little uncovered cell background.
+    gem = Image.new("RGB", (54, 54), (49, 56, 49))
+    pen = ImageDraw.Draw(gem)
+    pen.rectangle((0, 0, 53, 1), fill=scan._BG)
+    pen.ellipse((18, 18, 36, 36), fill=(240, 218, 180))
+    pen.polygon([(5, 28), (13, 7), (40, 4)], fill=(110, 50, 30))
+    gem.save(tmp_path/"dense.webp", lossless=True)
+    items = {NAME:dict(file="dense.webp", name=NAME, category=prices.LINEAGE, w=1, h=1)}
+    names, matrix, coarse, meta = scan.build_templates({"items":items})
+    frame = Image.new("RGB", (800, 600), scan._BG)
+    frame.paste(gem, (0, 144))
+    frame.paste(Image.fromarray((np.asarray(gem)*.18).astype("uint8")), (54,144))
+    assert .01 <= scan._slot_bg_fraction(frame,(0,144,54,54)) < .14
+    result = scan.scan_stash(frame,dict(x=0,y=144,cols=3,rows=1,cell_size=54),
+                             names,matrix,lambda n:2.5,coarse=coarse,template_meta=meta)
+    assert [(s["name"],s["count"]) for s in result["slots"]] == [(NAME,1)]
+    assert result["total_value"] == 2.5
+
+
 def test_exchange_names_and_ambiguous_icon():
     def fetch(kind, cat):
         if kind != "exchange":

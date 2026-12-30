@@ -4354,10 +4354,14 @@ def _scan_cells(cell_imgs, names, matrix, price_lookup,
         # Body too). Ghosts are dim (bright ~0), so the bg guard
         # only applies to dim cells; _ghost_dim still catches
         # essence placeholders (bright 0.000).
-        _bg_bad = (img is not None
-                   and _rect is not None
-                   and _slot_bg_fraction(img, _rect) < 0.14
-                   and _cell_stats(occupied[i][0])[1] < 0.25)
+        bg = _slot_bg_fraction(img, _rect) if hit is not None and not _multi and img is not None and _rect is not None else 1.0
+        _bg_bad = bg < 0.14 and _cell_stats(occupied[i][0])[1] < 0.25
+        # Lineage artwork can cover 98% of a real slot. Require a close
+        # match and visible highlights. Header and ghost checks still apply.
+        if (_bg_bad and bg >= .01 and hit[1] >= .92
+                and LINEAGE in _name_categories(template_meta).get(hit[0], ())
+                and _cell_stats(occupied[i][0])[1] >= .05):
+            _bg_bad = False
         # Augment sub-tab header icons (y~125 at 1080p) match a
         # soul core at 2.17 div and are bright with bg ~0.11, so
         # neither guard above drops them. No stash grid starts

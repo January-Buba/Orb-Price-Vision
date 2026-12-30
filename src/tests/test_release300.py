@@ -27,6 +27,7 @@ def test_native_seller_rank_matches_reference():
             assert price_watch.market_review(quotes)[0]==expected
 
 
+@patch.object(updates,"VERSION","3.0.0")
 def test_stable_notice_and_release_url():
     cfg={"network":True}
     app=SimpleNamespace(cfg=cfg,root=Mock(),version_badge=Mock(),tr=lambda a,b:a,update_color="red",version_color="gray")
