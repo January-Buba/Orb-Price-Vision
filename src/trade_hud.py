@@ -54,7 +54,16 @@ class TradeHUD:
         self.auto=app.cfg["network"] and app.cfg["guest_trade"]
         self.size=min(12,app.cfg["size"])
         self.mods=trade.filters_for(item)
+        self.smart=item.rarity in ("Rare","Magic") and not item.unidentified
+        self.observations=affix_prices.history(self.league,item) if self.smart else []
+        self.evidence=affix_prices.effects(item,self.observations) if self.observations else []
         self.defaults=trade.suggested(item) if item.rarity!="Unique" else set()
+        if self.smart:
+            self.defaults=affix_prices.recommend(item,self.evidence) or self.defaults
+        self.comparing=None
+        self.reviewed=None
+        self.warnings={}
+        self.sales=[]
         self.mods.sort(key=lambda m:(m.key not in self.defaults,not m.key,not m.key.startswith("pseudo.")))
         self.batch=()
         self.history_key=None
@@ -77,6 +86,7 @@ class TradeHUD:
         self.stat_count=6 if height>=1150 else 4 if height>=940 else 3 if height>=820 else 2
         self.per_page=min(self.per_page,6 if height>=1050 else 4 if height>=870 else 2)
         self.stat_offset=0
+        self.per_page=max(2,self.per_page-1)
 
     def open(self):
         title=self.app.item_title(self.item.display_name)
@@ -375,6 +385,117 @@ class TradeHUD:
         threading.Thread(target=run,daemon=True).start()
         self.app.root.after(70,poll)
 
+    def review(self):
+        if self.reviewed is self.batch:return
+        self.reviewed=self.batch
+        self.warnings,self.sales=price_watch.market_review(self.batch,self.prices.rates if self.prices else {})
+        if self.comparing:
+            self.sales=[]
+            self.warnings={}
+        self.sales=[(key,band) for key,band in self.sales if key[1]==self.item.corrupted and
+                    (not trade.base(self.item) or key[0]==trade.base(self.item))]
+
+    def sale_text(self,entry):
+        (_,_,unit),band=entry
+        show=lambda value:self.app.local(f"{value:.4g} {unit}")
+        return (self.t("Быстрая ","Quick ")+show(band.quick)+self.t("   ·   Обычная ","   ·   Standard ")+
+                show(band.middle)+self.t("   ·   Продавцов ","   ·   Sellers ")+str(band.used))
+
+    def insights(self):
+        self.clear()
+        t=self.t
+        head=self.row()
+        self.button(head,t("‹ Рынок","‹ Trade"),self.home)
+        self.label(head,t("Разбор цены","Price breakdown"),theme.ACCENT,True,side="left",padx=5)
+        def note(text,color=theme.SOFT):
+            self.label(self.row(),text,color,padx=6,fill="x").config(wraplength=self.width-24)
+        self.review()
+        if self.sales:
+            for entry in self.sales[:2]:
+                note(self.app.item_title(entry[0][0])+" · "+self.sale_text(entry),theme.MINT)
+            note(t("Быстрая цена — нижняя четверть выборки, обычная — медиана. Учитываем по одному лоту продавца без отмеченных заниженных цен.",
+                   "Quick uses the lower quartile, standard the median. One offer per seller, excluding flagged low prices."))
+            if getattr(self.batch,"total",0)>len(self.batch):
+                note(t("Загружена только часть рынка. Первые лоты могут занижать оценку.",
+                       "Partial market sample. First listings can skew low."),theme.VIOLET)
+        elif self.comparing:
+            note(t("Выборка расширена для сравнения. Вернитесь в «Авто» для оценки продажи.",
+                   "Comparison ranges are wider. Return to Auto for sale guidance."))
+        elif self.batch:
+            note(t("Для продажи нужны близкие цены хотя бы четырёх продавцов на одной базе.",
+                   "Sale guidance needs consistent prices from at least four sellers on the same base."))
+        if self.warnings:
+            note(t("⚠ Подозрительно низких цен · ","⚠ Unusually low offers · ")+str(len(self.warnings))+
+                 t(". Нажмите на лот для проверки.",". Select a listing for details."),theme.VIOLET)
+        if not self.smart:return
+        note(t("Локальная история за 30 дней · выборок ","Local history over 30 days · samples ")+str(len(self.observations)),theme.ACCENT)
+        if self.item.rarity=="Magic":
+            note(t("Магические предметы сравниваются по классу. Базы могут различаться.",
+                   "Magic items are grouped by class. Bases may differ."))
+        if self.evidence:
+            note(t("Медианы для слабого и близкого к вашему значения при похожих других свойствах. Это разница цен объявлений, а не гарантированная надбавка.",
+                   "Median asks for weaker vs similar rolls, matching other stats. The gap is not a guaranteed premium."))
+            for effect in self.evidence[:3]:
+                m=effect.mod
+                title=trade.translated_stat(m.line,m.key) if self.ru and m.key.startswith("explicit.") else m.line
+                date=time.strftime("%d.%m",time.localtime(effect.stamp))
+                note(title,theme.INK)
+                low,high=effect.weak,effect.strong
+                price=self.app.local(f"{low:.4g} {effect.unit}")+" → "+self.app.local(f"{high:.4g} {effect.unit}")
+                note(f"{price}   ·   {effect.ratio-1:+.0%}   ·   {effect.counts[1]} / {effect.counts[0]}   ·   {date}",theme.MINT if high>=low else theme.VIOLET)
+        else:
+            note(t("Для сравнения нужны по три продавца со слабым и близким значением свойства. Расширьте поиск или загрузите ещё объявления.",
+                   "Requires at least three sellers in each roll group. Broaden filters or load more listings."))
+        suggested=affix_prices.recommend(self.item,self.evidence)
+        if suggested:
+            note(t("Автоподбор · от 90%","Auto filters · minimum 90%"),theme.ACCENT)
+            for m in self.mods:
+                if m.key in suggested:
+                    note(trade.translated_stat(m.line,m.key) if self.ru and m.key.startswith("explicit.") else m.line,theme.INK)
+            choices=self.row()
+            self.button(choices,t("Применить фильтры","Apply filters"),lambda:self.apply_auto(suggested),True)
+            if len(affix_prices.drivers(self.item))>=2:
+                self.button(choices,t("Сравнить свойство","Compare a stat"),self.compare_menu)
+
+    def compare_menu(self):
+        self.clear()
+        t=self.t
+        self.button(self.row(),t("‹ Разбор цены","‹ Breakdown"),self.insights)
+        self.label(self.row(),t("Выберите свойство для сравнения","Choose a stat to compare"),theme.ACCENT,True,padx=6)
+        self.label(self.row(),t("Диапазон свойства расширится до 45–115%. До двух других свойств останутся в пределах 80–125%. Проверьте фильтры и нажмите «Найти цены».",
+            "The chosen roll will span 45–115%. Up to two other stats stay within 80–125%. Review the filters, then select Find prices."),theme.SOFT,padx=6).config(wraplength=self.width-24)
+        for m in affix_prices.drivers(self.item):
+            title=trade.translated_stat(m.line,m.key) if self.ru and m.key.startswith("explicit.") else m.line
+            self.button(self.row(),title,lambda key=m.key:self.prepare_comparison(key)).config(wraplength=self.width-40)
+
+    def prepare_comparison(self,key):
+        bounds=affix_prices.comparison_filters(self.item,key)
+        if not bounds:return
+        self.profile=None
+        self.baseline=None
+        self.simulated.clear()
+        self.selected=set(bounds)
+        self.overrides=bounds
+        self.stat_offset=0
+        self.exact=bool(trade.base(self.item))
+        self.mods.sort(key=lambda m:(m.key!=key,m.key not in bounds))
+        self.invalidate()
+        self.comparing=key
+        self.notice=self.t("Сравнение · проверьте диапазоны и нажмите «Найти цены»","Compare · review ranges and select Find prices")
+        self.home()
+
+    def apply_auto(self,keys):
+        self.profile="quick"
+        self.baseline=None
+        self.selected=set(keys)
+        self.simulated.clear()
+        self.overrides.clear()
+        self.percent.set(90)
+        self.stat_offset=0
+        self.mods.sort(key=lambda m:m.key not in self.selected)
+        self.invalidate()
+        self.home()
+
     def home(self):
         from guest_trade import age,activity
         self.clear()
@@ -394,12 +515,14 @@ class TradeHUD:
             if self.batch:self.button(bar,t("+ Сравнить","+ Compare"),self.pin).config(pady=2)
             elif getattr(self.app,"pin_scope",None)==(self.app.cfg["profile"],self.league) and self.app.price_pins:
                 self.button(bar,t("Сравнить","Compare"),self.pins).config(pady=2)
+        self.review()
         if self.mini:
             self.results=self.row()
             if self.notice:self.label(self.results,self.notice,theme.SOFT,padx=5)
             self.fallback()
             for band,show in price_bands(self.batch,self.prices.rates if self.prices else {}):
                 self.valuation(band,show)
+            if len(self.sales)==1 and (trade.base(self.item) or len({q.base for q in self.batch})==1):self.label(self.results,self.sale_text(self.sales[0]),theme.MINT,padx=6)
             if not self.pending:self.button(self.row(),t("Найти цены","Find prices"),self.start,True)
             return
         if self.item.item_level:
@@ -407,6 +530,7 @@ class TradeHUD:
         self.label(bar,self.app.league_title(self.league),theme.SOFT,side="right",padx=6)
         modes=self.row()
         for key,ru,en in (("quick","Быстрая цена","Quick price"),("exact","Точное совпадение","Exact match"),("broad","Шире −10%","Broad −10%")):
+            if key=="quick" and self.smart:ru,en="Авто","Auto"
             b=self.button(modes,t(ru,en),lambda k=key:self.choose_profile(k),self.profile==key)
             if self.pending:b.config(state="disabled")
         if trade.combined_resists(self.item,self.mods):
@@ -454,7 +578,14 @@ class TradeHUD:
                             (265,t("Выставлено","Listed")),(478,t("Цена","Price"))):
                 head.create_text(round(x*self.scale),round(12*self.scale),anchor="e" if x==478 else "w",
                                  text=label,fill=theme.SOFT,font=("Segoe UI",self.size-1))
-        deals=price_watch.cheap(data)
+        deals={i:d[0] for i,d in self.warnings.items()}
+        if not self.pending and (self.smart or data):
+            guide=self.row()
+            self.button(guide,t("Разбор цены","Breakdown"),self.insights,side="right").config(padx=5,pady=2)
+            if len(self.sales)==1 and (trade.base(self.item) or len({q.base for q in data})==1):
+                self.label(guide,self.sale_text(self.sales[0]),theme.MINT,side="left",padx=4).config(font=("Segoe UI",self.size-2))
+            elif self.smart:
+                self.label(guide,t("Свойства и автоподбор фильтров","Rolls and automatic filters"),theme.ACCENT,side="left",padx=4)
         if deals:
             self.label(self.row(),t("⚠ Ниже медианы других продавцов · проверьте лот","⚠ Below other sellers · verify listing"),theme.VIOLET,padx=6)
         if self.diff:
@@ -652,6 +783,8 @@ class TradeHUD:
         self.simulated.clear()
         self.exact=bool(trade.base(self.item))
         self.selected,percent,self.overrides=trade.profile(self.item,key)
+        if key=="quick" and self.smart:
+            self.selected=affix_prices.recommend(self.item,self.evidence) or set(self.defaults)
         self.percent.set(percent)
         self.invalidate()
         if self.auto:self.start()
@@ -690,6 +823,11 @@ class TradeHUD:
         status={"online":t("В сети","Online"),"offline":t("Не в сети","Offline"),
                 "afk":t("Отошёл","AFK"),"unknown":"—"}[q.status]
         self.line(self.parent,f"{status}  ·  {age(q.indexed,self.ru)}  ·  iLvl {q.level or '—'}",q.price,0)
+        warning=next((self.warnings[i] for i,row in enumerate(self.batch) if row is q and i in self.warnings),None)
+        if warning:
+            discount,mid,unit,count=warning
+            self.label(self.row(),t("⚠ Ниже на ","⚠ Lower by ")+f"{discount}%"+t(" · медиана "," · median ")+
+                self.app.local(f"{mid:.4g} {unit}")+t(" · других продавцов "," · other sellers ")+str(count),theme.VIOLET,padx=5)
         own={m.key:m.value for m in self.mods if m.key}
         parsed=trade.from_page(self.item,[q.row()],False)
         other=trade.filters_for(parsed[0][0]) if parsed else []
@@ -718,6 +856,7 @@ class TradeHUD:
             self.label(bar,line,theme.INK,side="left",padx=5).config(wraplength=int(self.width*.73),justify="left")
         self.pager(len(rows),offset,9,lambda i:self.detail(q,i,analysis_page))
     def invalidate(self):
+        self.comparing=None
         self.diff=None
         self.retry_at=0
         self.batch=()
@@ -978,13 +1117,13 @@ class TradeHUD:
             try:
                 result=market.find(league,item,minimums,self.exact,**options)
                 batch,cached=result
-                if key and batch and not more and not cached:
+                if key and batch and not cached:
                     try:
                         groups={}
                         for q in batch:
                             groups.setdefault(q.price.split()[1],[]).append(q)
                         bands=[(unit,price_bands(rows,{})[0][0]) for unit,rows in groups.items()]
-                        market_history.record(key,bands)
+                        if not more:market_history.record(key,bands)
                         affix_prices.record(league,item,batch)
                     except Exception:
                         import logging
@@ -1014,6 +1153,10 @@ class TradeHUD:
         else:
             old=len(self.batch)
             self.batch,self.cached=result
+            if self.smart and self.batch:
+                self.observations=affix_prices.history(self.league,self.item)
+                self.evidence=affix_prices.effects(self.item,self.observations)
+                if self.comparing:self.evidence.sort(key=lambda e:e.mod.key!=self.comparing)
             self.page=old//self.per_page*self.per_page if more and len(self.batch)>old else 0
             if not self.simulated:
                 self.baseline=self.comparison()

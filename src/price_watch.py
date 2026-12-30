@@ -61,20 +61,52 @@ def changed(profile,league,stars,prices,threshold):
     return sorted(alerts,key=lambda x:-abs(x[1]))
 
 
-def cheap(quotes):
-    """Compare against other sellers in the same currency, never against own duplicates."""
-    import statistics
+def market_review(quotes,rates=None):
+    """Only compare different sellers of the same base and corruption state."""
+    from statistics import median
+    from trade_search import MarketRange
+    import strategy
+    rates=rates or {}
+    exchange={"div":1,"ex":rates.get("exalted"),"chaos":rates.get("chaos")}
+    units={q.price.split()[1] for q in quotes}
+    convert=len(units)>1 and all(type(exchange.get(k)) in (int,float) and
+                                   math.isfinite(exchange[k]) and exchange[k]>0 for k in units)
     groups={}
-    for q in quotes:
-        if not q.listing_seller:continue
-        price,unit=q.price.split()
-        sellers=groups.setdefault(unit,{})
-        sellers[q.listing_seller]=min(sellers.get(q.listing_seller,float("inf")),float(price))
-    result={}
+    rows=[]
     for i,q in enumerate(quotes):
-        price,unit=q.price.split()
-        peers=[v for seller,v in groups.get(unit,{}).items() if seller!=q.listing_seller]
-        if len(peers)<4 or not q.listing_seller:continue
-        ratio=float(price)/statistics.median(peers)
-        if ratio<.7:result[i]=round(100*(1-ratio))
-    return result
+        if q.listing_seller is None:continue
+        amount,unit=q.price.split()
+        price=float(amount)
+        if not math.isfinite(price) or price<=0:continue
+        if convert:
+            price/=exchange[unit]
+            unit="div"
+        key=(getattr(q,"base",""),getattr(q,"corrupted",False),unit)
+        sellers=groups.setdefault(key,{})
+        sellers[q.listing_seller]=min(sellers.get(q.listing_seller,price),price)
+        rows.append((i,key,q.listing_seller,price))
+    warnings={}
+    for i,key,seller,price in rows:
+        peers=sorted(v for s,v in groups[key].items() if s!=seller)
+        if len(peers)<4:continue
+        mid=median(peers)
+        # A divided market is not a reliable basis for a warning.
+        if peers[len(peers)//4]<.7*mid or peers[(len(peers)-1)*3//4]>1.6*mid:continue
+        if price<.7*mid:
+            warnings[i]=(round(100*(1-price/mid)),mid,key[2],len(peers))
+    sales=[]
+    for key in groups:
+        clean={}
+        for i,k,seller,value in rows:
+            if k==key and i not in warnings:
+                clean[seller]=min(clean.get(seller,value),value)
+        if len(clean)<4:continue
+        band=MarketRange(*strategy.execute("range",dict(values=list(clean.values()),anonymous=False)))
+        if band.confidence and band.used>=4:
+            sales.append((key,band))
+    return warnings,sorted(sales,key=lambda entry:-entry[1].used)
+
+
+def cheap(quotes,rates=None):
+    warnings,_=market_review(quotes,rates)
+    return {i:info[0] for i,info in warnings.items()}
