@@ -538,8 +538,12 @@ class Vision(Dashboard,Overlay):
         from PIL import ImageGrab
         from winrt.windows.media.ocr import OcrEngine
         import numpy
-        result={"numpy":numpy.__version__,"ocr":[lang.language_tag for lang in OcrEngine.available_recognizer_languages],
-                "hotkeys":len(self._hotkey_handles)}
+        result={"numpy":numpy.__version__,"ocr":[],"hotkeys":len(self._hotkey_handles)}
+        try:
+            result["ocr"]=[lang.language_tag for lang in OcrEngine.available_recognizer_languages]
+        except OSError as exc:
+            # Report a missing Windows OCR service without losing other checks.
+            result["ocr_error"]=str(exc)
         for i in self.pages:
             self.render(i)
             self.win.update()
