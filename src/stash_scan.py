@@ -269,6 +269,11 @@ def _ensure_icons(league: str, progress=None, stop=None) -> dict:
             try:
                 kind, cat = futures[fut]
                 data = fut.result(timeout=20)
+                if (cat == LINEAGE and not data["lines"] and manifest
+                        and manifest.get("league") == league
+                        and any(m.get("category") == LINEAGE for m in manifest.get("items", {}).values())):
+                    failed.append(cat)
+                    continue
             except Exception as e:  # noqa: BLE001 - skip a category, keep rest
                 failed.append(cat)
                 first_error = first_error or e

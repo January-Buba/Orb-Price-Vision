@@ -128,7 +128,7 @@ def lineage_overview(league, fetch):
     """Adapt both overview shapes to named, individually priced gems."""
     import lexicon
     if time.monotonic() < _lineage_retry.get(league, 0):
-        raise TradeUnavailable("No priced lineage gems")
+        return {"lines": []}
     sources = [(kind, category) for category in (LINEAGE, "LineageGems", "LineageSupports")
                for kind in ("stash", "exchange")]
     preferred = _lineage_source.get(league)
@@ -171,7 +171,7 @@ def lineage_overview(league, fetch):
             return {"lines": rows}
     # Avoid probing unsupported categories on every background refresh.
     _lineage_retry[league] = time.monotonic() + 3600
-    raise TradeUnavailable("No priced lineage gems")
+    return {"lines": []}
 
 
 def category_overview(league, fetch, kind, category):
@@ -371,7 +371,11 @@ class NinjaClient:
                        for kind, cat in jobs}
             for fut, key in futures.items():
                 try:
-                    out[key] = fut.result(timeout=20)
+                    data = fut.result(timeout=20)
+                    if (key[1] == LINEAGE and not data["lines"] and self._cache
+                            and LINEAGE in self._cache.categories):
+                        continue  # preserve previously priced gems on partial refresh
+                    out[key] = data
                 except RateLimited as e:
                     # Respect Retry-After: pause every refresh
                     # (background, TTL, manual) until it expires;

@@ -104,8 +104,7 @@ def test_missing_category_retry_is_per_league(monkeypatch):
         return {"lines": []}
 
     for _ in range(2):
-        with pytest.raises(prices.TradeUnavailable):
-            prices.lineage_overview("Empty", fetch)
+        assert not prices.lineage_overview("Empty", fetch)["lines"]
     assert len(calls) == 6
     def available(kind, cat):
         calls.append((kind, cat))
