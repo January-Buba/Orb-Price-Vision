@@ -31,7 +31,8 @@ def dispatch(app, action):
     elif action=="pause":
         app.session.toggle_pause()
     elif action=="version":
-        app.version_badge.event_generate("<Button-1>")
+        import updates
+        updates.open_release(app)
     elif action in ("compact","expand"):
         app.preview.compact(action=="compact")
     elif action=="panels":
@@ -62,7 +63,8 @@ def snapshot(app):
                 game=bool(app.last_state[-1]),page=current,commands=bool(getattr(app,"commands",None)),
                 update=getattr(app,"new_release",None), motion=app.cfg["motion"],
                 scale=app.cfg["ui_scale"]/100,
-                colors=[theme.BG,theme.SIDE,theme.PANEL,theme.INK,theme.ACCENT,theme.SOFT,theme.VIOLET],
+                detect=[bool(app.cfg.get("auto_mission") or app.cfg.get("auto_reserve")),bool(app.cfg.get("auto_temple"))],
+                colors=[theme.BG,theme.SIDE,theme.PANEL,theme.INK,theme.ACCENT,theme.SOFT,theme.VIOLET,theme.MINT],
                 mini=getattr(getattr(app,"preview",None),"mini",False))
 
 
@@ -120,8 +122,8 @@ class Preview:
             self.original=(win.state(),win.geometry(),win.minsize(),win.attributes("-topmost"))
             win.state("normal")
             scale=win.winfo_fpixels("1i")/96
-            win.minsize(round(420*scale),round(145*scale))
-            win.geometry(f"{round(470*scale)}x{round(155*scale)}")
+            win.minsize(round(420*scale),round(110*scale))
+            win.geometry(f"{round(470*scale)}x{round(116*scale)}")
             win.attributes("-topmost",True)
         else:
             state,geometry,minimum,pinned=self.original
@@ -163,7 +165,7 @@ class Preview:
                 if not files and previous==self.layout_key and time.monotonic()<self.next_snapshot:
                     self.app.root.after(95,self.poll)
                     return
-                self.next_snapshot=time.monotonic()+0.75
+                self.next_snapshot=time.monotonic()+(1.0 if self.app.page==0 else 2.0)
                 data=snapshot(self.app)
                 if data!=self.last:
                     try:

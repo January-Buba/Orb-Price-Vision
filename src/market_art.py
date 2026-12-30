@@ -1,4 +1,5 @@
 """Load visible rows only. Keep Tk images alive across sorting and filtering."""
+from collections import OrderedDict
 import threading
 import time
 from pathlib import Path
@@ -8,7 +9,7 @@ import stash_scan as icons
 
 class MarketArt:
     def __init__(self):
-        self.cache={}
+        self.cache=OrderedDict()
         self.files={}
         self.version=None
         self.loader=None
@@ -34,6 +35,9 @@ class MarketArt:
             nonlocal last
             if self.generation!=gen or not tree.winfo_exists():
                 return
+            if not tree.winfo_ismapped():
+                tree.after(700,visible)
+                return
             try:
                 version=icons.MANIFEST_PATH.stat().st_mtime_ns
             except OSError:
@@ -50,7 +54,8 @@ class MarketArt:
                     tree.after(130,visible)
                     return
                 last=(start,end,version)
-                for i in range(max(0,int(start*len(rows))-1),min(len(rows),int(end*len(rows))+2)):
+                window=range(max(0,int(start*len(rows))-1),min(len(rows),int(end*len(rows))+2))
+                for i in window:
                     file=self.files.get(rows[i][0].casefold())
                     if not file or file!=Path(file).name:
                         continue
@@ -61,7 +66,10 @@ class MarketArt:
                                 self.cache[file]=ImageTk.PhotoImage(im.convert("RGBA"))
                         except (OSError,ValueError):
                             continue
+                    self.cache.move_to_end(file)
                     tree.item(str(i),image=self.cache[file])
+                while len(self.cache)>max(128,len(window)):
+                    self.cache.popitem(last=False)
             tree.after(130,visible)
         tree.after_idle(visible)
 

@@ -262,11 +262,7 @@ def draw(app,area,teams,order,stats=None,anchor=None,view=None):
     t=app.tr
     own,foes=teams
     def badge(x,y,text,color,size=19,anchor="center"):
-        item=c.create_text(round(k*x),round(k*y),text=text,fill=color,anchor=anchor,
-                           font=("Segoe UI",-max(11,round(size*k)),"bold"))
-        l,u,r,b=c.bbox(item)
-        box=c.create_rectangle(l-7*k,u-3*k,r+7*k,b+3*k,fill=theme.BG,outline=color,width=max(1,round(k)))
-        c.tag_lower(box,item)
+        theme.hud_badge(c,round(k*x),round(k*y),text,color,size,anchor,k)
     for rank,threat in enumerate((stats or {}).get("threats",[]),1):
         target=foes[threat["slot"]]
         color=theme.ACCENT if rank==1 else theme.VIOLET

@@ -254,6 +254,7 @@ pub unsafe extern "C" fn engine_v1(
             }
             Some("temple") => temple::plan(&data),
             Some("army") if len > 0 => army::scan(&data, slice::from_raw_parts(pixels, len)),
+            Some("review") => market::review(&data),
             Some("range") => market::range(&data),
             Some("floor") => market::floor(&data),
             Some("battle") => fight::plan(&data),

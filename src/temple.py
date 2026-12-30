@@ -335,10 +335,7 @@ def draw(app,area,s,result,view=None):
     c.road_images={}
     scale=max(.68,h/1440)
     def tag(x,y,text,color,anchor="center"):
-        item=c.create_text(x,y,text=text,fill=color,anchor=anchor,font=("Segoe UI",-round(18*scale),"bold"))
-        l,u,r,b=c.bbox(item)
-        box=c.create_rectangle(l-5,u-3,r+5,b+3,outline=color,fill=theme.PANEL)
-        c.tag_lower(box,item)
+        theme.hud_badge(c,x,y,text,color,18,anchor,scale)
     left=w-round(410*scale)
     tag(left,26*scale,objective(app.tr,s,result),theme.ACCENT,"w")
     if s["unclear"] or s["unsure"]:

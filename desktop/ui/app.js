@@ -28,6 +28,7 @@ function icon(id){return h('svg',{viewBox:'0 0 24 24',width:19,height:19,fill:'n
 const box=(cls,...children)=>h('div',{className:cls},...children);
 function App(){
  const [s,set]=useState(null), [base,choose]=useState(0),[qty,type]=useState('1'),[error,fail]=useState(false);
+ const [later,defer]=useState(null);
  const t=(ru,en)=>s?.lang==='en'?en:ru;
  const send=name=>invoke('action',{name}).catch(()=>fail(true));
  useEffect(()=>{
@@ -39,7 +40,7 @@ function App(){
      fail(false);
      if(first){await invoke('ready');first=false}
     }catch{fail(true)}
-    timer=setTimeout(update,document.hidden?1200:180);
+    timer=setTimeout(update,document.hidden?2000:450);
    };
    const keys=e=>{if(e.ctrlKey&&e.code==='KeyK'){e.preventDefault();send('commands')}};
    addEventListener('keydown',keys);update();
@@ -50,7 +51,7 @@ function App(){
  document.documentElement.lang=s.lang;
  document.body.style.zoom=mini?1:s.scale;document.body.style.setProperty('--scale',mini?1:s.scale);
  document.body.className=s.motion?'':'still';
- ['bg','side','panel','ink','accent','soft','violet'].forEach((k,i)=>document.body.style.setProperty('--'+k,s.colors[i]));
+ ['bg','side','panel','ink','accent','soft','violet','mint'].forEach((k,i)=>document.body.style.setProperty('--'+k,s.colors[i]));
  function button(id,text,cls='',end=null,disabled=false){
   return h('button',{className:cls+(s.page===id?' active':''),disabled,onClick:()=>send(mini&&id==='compact'?'expand':id)},icon(id),text,end)
  }
@@ -65,18 +66,19 @@ function App(){
  });
  if(mini)return box('mini',box('between',h('strong',null,qty+' × '+names[unit]),button('compact',t('Развернуть','Expand'))),box('orbs',...orbs));
  const key=i=>h('kbd',null,s.keys[i]);
- const nav=h('aside',null,box('brand',h('img',{src:'icon.ico',alt:''}),box('', 'Orb Price',h('br'),'Vision')),
+ const nav=h('aside',null,box('brand',h('img',{src:'orb.png',alt:''}),box('', 'Orb Price',h('br'),'Vision')),
  button('home',t('Обзор','Overview')),button('market',t('Рынок','Market')),button('appraisal',t('Оценка','Appraisal')),
  button('labels',t('Ценники','Price labels')),button('deals',t('Обмен','Exchange')),button('maps',t('Моды карт','Map mods')),
  button('army',t('Армия','Army')),button('temple',t('Храм Атзири','Atziri’s Temple')),
  box('divider'),button('modules',t('Модули','Modules')),button('theme',t('Тема','Theme')),button('settings',t('Настройки','Settings')),
  button('diagnostics',t('Диагностика','Diagnostics')),button('welcome',t('Первый запуск','First steps')),
  box('spacer'),button('hotkeys',t('Горячие клавиши','Hotkeys')),button('tray',t('В трей','To tray')),
- h('button',{className:'version',onClick:()=>send('version')},s.update?t('Обновить до ','Update to ')+s.update:'v2.14.0   ·   Windows x64'));
+ h('button',{className:s.update?'version available':'version',onClick:()=>send('version')},s.update?t('Доступна ','Available ')+s.update:'v3.0.0   ·   Windows x64'));
  if(s.page!=='home'||s.commands)return nav;
  return box('shell',nav,
  h('main',null,box('between',h('h1',null,t('Обзор','Overview')),button('compact',t('Компактный HUD','Compact HUD'),'quiet')),
- box('sub',h('span',null,s.game?t('●  Игра найдена','●  Game found'):t('Игра не найдена','Game not found')),'   /   ',s.league,'   /   ',s.items.toLocaleString(s.lang),t(' предметов',' items')),
+ box('sub statusline',h('span',{className:s.game?'connected':''},s.game?t('●  Игра найдена','●  Game found'):t('○  Игра не найдена','○  Game not found')),h('span',null,s.league),h('span',null,s.items.toLocaleString(s.lang),t(' предметов',' items'))),
+ s.update&&later!==s.update&&h('section',{role:'status',className:'release'},icon('refresh'),h('strong',null,t('Новая версия ','New release ')+s.update),h('button',{onClick:()=>send('version')},t('Открыть GitHub','Open GitHub')),h('button',{onClick:()=>defer(s.update)},t('Позже','Later'))),
  error&&box('warning',t('Связь с приложением потеряна','Connection lost')),
  box('panel',box('between',h('h2',null,t('Курс обмена','Exchange rates')),box('age','poe.ninja   ·   ',s.busy?t('Обновление…','Refreshing…'):s.age)),
  box('orbs',...orbs),
@@ -84,8 +86,8 @@ function App(){
  button('refresh',t('Обновить цены','Refresh prices'),'primary',null,s.busy||!s.online))),
  box('quick',button('clipboard',t('Предмет из буфера','Price clipboard')),button('exchange',t('Обмен','Exchange')),button('trade',t('Торговля','Trade')),button('panels',t('Окна и HUD','Windows & HUD'))),
  box('stats',box('stat',box('',h('small',null,t('Сессия','Session')),h('strong',null,s.session[0])),button('pause',s.paused?t('Продолжить','Resume'):t('Пауза','Pause'),'',null,!s.running)),box('stat',box('',h('small',null,t('Карта','Map')),h('strong',null,s.session[1])),button('nextmap',t('Следующая','Next map'),'',null,!s.game))),
- h('h2',null,t('Инструменты','Tools')),
- box('tools',button('army',t('Расстановка армии','Army placement'),'tool',key(2)),button('temple',t('Маршрут Храма','Temple route'),'tool',key(3))),
+ box('between sectionTitle',h('h2',null,t('Игровые панели','Game panels')),button('modules',t('Автоопределение','Auto-detect'),'quiet')),
+ box('tools',...['army','temple'].map((id,i)=>button(id,box('tooltext',h('strong',null,i?t('Храм Атзири','Atziri’s Temple'):t('Армия','Army')),h('small',{className:s.detect[i]?'connected':''},s.detect[i]?t('●  Автоопределение','●  Auto-detect'):t('Ручной скан','Manual scan'))),'tool',key(i+2)))),
  box('shortcuts',key(0),t('Оценка предмета','Price check'),key(1),t('Сканирование наград','Scan rewards'))))
 }
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));

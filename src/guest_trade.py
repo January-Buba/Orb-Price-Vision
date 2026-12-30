@@ -12,7 +12,7 @@ from price_sources import tls_context
 from trade_search import search_query
 
 HOST="www.pathofexile.com"
-AGENT="OrbPriceVision/2.14.0 (github.com/January-Buba/Orb-Price-Vision)"
+AGENT="OrbPriceVision/3.0.0 (github.com/January-Buba/Orb-Price-Vision)"
 CURRENCIES={"divine":"div","chaos":"chaos","exalted":"ex","exalt":"ex"}
 TOKEN=re.compile(r"[A-Za-z0-9_-]{1,2048}={0,2}")
 

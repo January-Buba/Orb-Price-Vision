@@ -2,7 +2,7 @@
 
 # name: (title ru, title en, background, side, panel, field, accent, text, muted text, good)
 PALETTES={
-    "night":("Орбита","Orbit","#101116","#15161e","#1d1f2b","#292c3c","#79d7ff","#f3f5ff","#b0b6d1","#86e4ce"),
+    "night":("Орбита","Orbit","#0c1019","#111725","#192235","#243049","#72d9ff","#f1f5ff","#abbcd8","#74e6c6"),
     "graphite":("Графит","Graphite","#101113","#16181b","#1e2125","#2b2f35","#8fc7ff","#f1f3f5","#a3aab3","#7fdcae"),
     "exile":("Изгнанник","Exile","#10101b","#181827","#202036","#303049","#b9aeff","#f6f4ff","#b9b6d7","#82e1dd"),
     "crimson":("Багровая","Crimson","#130b0e","#1b1014","#27171c","#3a232a","#ff97a3","#ffeef0","#c09aa1","#7fdcb4"),
@@ -49,3 +49,25 @@ def apply(name=DEFAULT,accent=""):
 
 
 apply()
+
+
+def hud_badge(canvas,x,y,text,color,size,anchor="center",scale=1):
+    """Shared game marker with a rounded surface and a short status stripe."""
+    item=canvas.create_text(x,y,text=text,fill=color,anchor=anchor,
+                            font=("Segoe UI Semibold",-max(11,round(size*scale))))
+    l,u,r,b=canvas.bbox(item)
+    pad=max(5,round(7*scale))
+    l,u,r,b=l-pad,u-3,r+pad,b+3
+    d=min(7,(b-u)//3)
+    panel=canvas.create_polygon(l+d,u,r-d,u,r,u,r,u+d,r,b-d,r,b,r-d,b,l+d,b,l,b,l,b-d,l,u+d,l,u,
+                                smooth=True,splinesteps=5,fill=SIDE,outline=LINE)
+    canvas.tag_lower(panel,item)
+    canvas.create_line(l+1,u+d,l+1,b-d,width=2,fill=color,capstyle="round")
+    return item
+
+
+def style_action(widget,primary=False):
+    """Keep button colours consistent in game and in the desktop editor."""
+    widget.configure(activebackground=GLOW,activeforeground=BG,cursor="hand2",bd=0,relief="flat")
+    widget.bind("<Enter>",lambda e:widget.configure(bg=GLOW if primary else HOVER))
+    widget.bind("<Leave>",lambda e:widget.configure(bg=ACCENT if primary else FIELD))

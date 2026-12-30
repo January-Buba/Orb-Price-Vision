@@ -111,6 +111,7 @@ class TradeHUD:
             fg=theme.BG if active else theme.INK,font=("Segoe UI Semibold",self.size-1),
             cursor="hand2",bd=0,relief="flat",activebackground=theme.GLOW,
             activeforeground=theme.BG,padx=6 if self.app.cfg["compact"] else 9,pady=2 if self.app.cfg["compact"] else 5,takefocus=False)
+        theme.style_action(w,active)
         w.pack(side=side,padx=2,**kw)
         return w
 

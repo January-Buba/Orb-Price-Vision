@@ -1574,12 +1574,16 @@ class Overlay:
             self.root.attributes("-alpha", float(cfg.get("opacity", 0.92)))
         except tk.TclError:
             pass
-        self.root.configure(bg=theme.SIDE)
+        self.root.configure(bg=theme.SIDE,highlightbackground=theme.LINE,highlightthickness=1)
+        self.hud_rail=tk.Frame(self.root,height=3,bg=theme.ACCENT)
+        self.hud_rail.pack(fill="x")
+        self.hud_tail=tk.Frame(self.hud_rail,bg=theme.VIOLET)
+        self.hud_tail.place(relx=.68,relwidth=.32,relheight=1)
         self.root.withdraw()  # start hidden; hotkeys show panels
 
         self.title_lbl = tk.Label(self.root, text="", bg=theme.SIDE, fg=theme.ACCENT,
                                   font=("Segoe UI", 13, "bold"), anchor="w")
-        self.title_lbl.pack(fill="x", padx=12, pady=(10, 2))
+        self.title_lbl.pack(fill="x", padx=12, pady=(8, 3))
         self.body = tk.Label(self.root, text="", bg=theme.SIDE, fg=theme.INK,
                              font=("Consolas", 11), justify="left", anchor="nw")
         self.body.pack(fill="both", expand=True, padx=12, pady=4)
@@ -1597,6 +1601,9 @@ class Overlay:
             btn_row, text=self._close_btn_text(), command=self.hide,
             bg=theme.FIELD, fg=theme.INK, relief="flat", padx=8)
         self.close_btn.pack(side="right")
+        for action in (self.trade_btn,self.close_btn):
+            theme.style_action(action)
+            action.configure(font=("Segoe UI Semibold",9),pady=3,padx=12)
         # Drag to move
         for w in (self.root, self.title_lbl, self.body):
             w.bind("<ButtonPress-1>", self._drag_start)
@@ -1610,6 +1617,9 @@ class Overlay:
 
 
     def paint_panel(self):
+        self.root.configure(highlightbackground=theme.LINE)
+        self.hud_rail.configure(bg=theme.ACCENT)
+        self.hud_tail.configure(bg=theme.VIOLET)
         for widget in (self.root, self.rows, self.action_row, self.trade_btn.master):
             widget.config(bg=theme.SIDE)
         self.title_lbl.config(bg=theme.SIDE, fg=theme.ACCENT)

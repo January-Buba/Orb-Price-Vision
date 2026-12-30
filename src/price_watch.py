@@ -63,7 +63,6 @@ def changed(profile,league,stars,prices,threshold):
 
 def market_review(quotes,rates=None):
     """Only compare different sellers of the same base and corruption state."""
-    from statistics import median
     from trade_search import MarketRange
     import strategy
     rates=rates or {}
@@ -72,7 +71,8 @@ def market_review(quotes,rates=None):
     convert=len(units)>1 and all(type(exchange.get(k)) in (int,float) and
                                    math.isfinite(exchange[k]) and exchange[k]>0 for k in units)
     groups={}
-    rows=[]
+    sellers={}
+    prices={}
     for i,q in enumerate(quotes):
         if q.listing_seller is None:continue
         amount,unit=q.price.split()
@@ -81,29 +81,21 @@ def market_review(quotes,rates=None):
         if convert:
             price/=exchange[unit]
             unit="div"
+        if not math.isfinite(price) or price<=0:continue
         key=(getattr(q,"base",""),getattr(q,"corrupted",False),unit)
-        sellers=groups.setdefault(key,{})
-        sellers[q.listing_seller]=min(sellers.get(q.listing_seller,price),price)
-        rows.append((i,key,q.listing_seller,price))
+        seller=sellers.setdefault(q.listing_seller,len(sellers))
+        groups.setdefault(key,[]).append((i,seller,price))
+        prices[i]=price
     warnings={}
-    for i,key,seller,price in rows:
-        peers=sorted(v for s,v in groups[key].items() if s!=seller)
-        if len(peers)<4:continue
-        mid=median(peers)
-        # A divided market is not a reliable basis for a warning.
-        if peers[len(peers)//4]<.7*mid or peers[(len(peers)-1)*3//4]>1.6*mid:continue
-        if price<.7*mid:
-            warnings[i]=(round(100*(1-price/mid)),mid,key[2],len(peers))
     sales=[]
-    for key in groups:
-        clean={}
-        for i,k,seller,value in rows:
-            if k==key and i not in warnings:
-                clean[seller]=min(clean.get(seller,value),value)
-        if len(clean)<4:continue
-        band=MarketRange(*strategy.execute("range",dict(values=list(clean.values()),anonymous=False)))
-        if band.confidence and band.used>=4:
-            sales.append((key,band))
+    if not groups:return warnings,sales
+    result=strategy.execute("review",{"groups":list(groups.values())})
+    for key,(flags,values) in zip(groups,result,strict=True):
+        for i,mid,n in flags:
+            warnings[i]=(round(100*(1-prices[i]/mid)),mid,key[2],n)
+        if values:
+            band=MarketRange(*values)
+            if band.confidence and band.used>=4:sales.append((key,band))
     return warnings,sorted(sales,key=lambda entry:-entry[1].used)
 
 

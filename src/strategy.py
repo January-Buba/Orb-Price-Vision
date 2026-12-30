@@ -1,6 +1,6 @@
 """Run the bundled MIT planners offline. Only pass JSON and local RGB pixels."""
 import base64
-from threading import Lock
+from threading import Lock, local
 from opv_metrics import measure
 import io
 import json
@@ -19,6 +19,7 @@ def engine():
     return fn
 
 
+_buffers = local()
 _lock = Lock()
 _cache = {}
 
@@ -42,7 +43,12 @@ def execute(op,data,pixels=b""):
 
 def _run(op,msg,pixels):
     import ctypes as c
-    out=c.create_string_buffer(262144)
+    # Reuse a private buffer per worker. Small boolean and price requests
+    # do not need the large workspace allocated for full scans and plans.
+    size=4096 if op in ("header","range") else 262144
+    out=getattr(_buffers,"out",None)
+    if out is None or len(out)<size:
+        out=_buffers.out=c.create_string_buffer(size)
     n=engine()(msg,len(msg),pixels,len(pixels),out,len(out))
     if n<1:
         raise ValueError(f"{op} engine error {n}")
@@ -71,8 +77,10 @@ def marks():
 
 def scan(frame):
     if frame.width>3200 or frame.height>1600:
-        frame=frame.copy()
-        frame.thumbnail((3200,1600))
+        # Downsample the original directly, without copying a full 4K frame first.
+        ratio=min(3200/frame.width,1600/frame.height)
+        frame=frame.resize((max(1,round(frame.width*ratio)),max(1,round(frame.height*ratio))),
+                           Image.Resampling.BICUBIC,reducing_gap=2.0)
     if frame.mode!="RGB":frame=frame.convert("RGB")
     return execute("scan",dict(w=frame.width,h=frame.height,icons=list(icons()),rgb=True),frame.tobytes()+marks())
 

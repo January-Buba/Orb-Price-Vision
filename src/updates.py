@@ -1,15 +1,12 @@
 """Read release metadata and stable version tags. Never execute or download an update."""
 import http.client
 import json
-import os
-import subprocess
-from pathlib import Path
 import re
 import threading
 from queue import SimpleQueue
 import webbrowser
 
-VERSION="2.14.0"
+VERSION="3.0.0"
 REPO="January-Buba/Orb-Price-Vision"
 
 def newer(data):
@@ -25,20 +22,6 @@ def tag_version(tags):
     newer_tags=[t for t in tags if newer({"tag_name":t})]
     return max(newer_tags,key=lambda t:tuple(map(int,t.lstrip("v").split("."))),default=None)
 
-def private_latest():
-    # Let Git use its own login, with interactive prompts disabled. Read only tag names.
-    git=Path(os.environ["ProgramFiles"])/"Git"/"cmd"/"git.exe"
-    if not git.is_file():
-        return
-    env=dict(os.environ,GIT_TERMINAL_PROMPT="0",GCM_INTERACTIVE="never")
-    env.pop("GIT_ASKPASS",None)
-    result=subprocess.run([str(git),"-c","credential.interactive=false","ls-remote","--tags","--refs",
-                           f"https://github.com/{REPO}.git","refs/tags/v*"],cwd=git.parent,
-                          env=env,stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL,stdout=subprocess.PIPE,
-                          timeout=15,creationflags=subprocess.CREATE_NO_WINDOW)
-    if not result.returncode:
-        return tag_version(line.split("\trefs/tags/")[-1] for line in result.stdout.decode("utf8","replace").splitlines())
-
 def latest():
     connection=http.client.HTTPSConnection("api.github.com",timeout=8)
     try:
@@ -49,15 +32,20 @@ def latest():
             return newer(json.loads(response.read(512*1024)))
     finally:
         connection.close()
-    return private_latest()
+    return None
+
+
+def open_release(app):
+    tag=newer({"tag_name":getattr(app,"new_release",None)})
+    path=f"tag/{tag}" if tag else "latest"
+    webbrowser.open(f"https://github.com/{REPO}/releases/{path}")
 
 def badge(app):
     tag=getattr(app,"new_release",None)
     text=app.tr("Обновить до ","Update to ")+tag if tag else "v"+VERSION+"    •    Windows x64"
     app.version_badge.config(text=text,fg=app.update_color if tag else app.version_color,
         cursor="hand2")
-    path=f"tag/{tag}" if tag else "latest"
-    app.version_badge.bind("<Button-1>",lambda e:webbrowser.open(f"https://github.com/{REPO}/releases/{path}"))
+    app.version_badge.bind("<Button-1>",lambda e:open_release(app))
 
 def check(app):
     """Run on the Tk thread. A release check is subject to the network switch."""
@@ -65,20 +53,27 @@ def check(app):
         app.root.after_cancel(app.release_timer)
     app.release_timer=app.root.after(6*3600*1000,lambda:check(app))
     if not app.cfg["network"]:
+        if getattr(app,"new_release",None):
+            app.new_release=None
+            badge(app)
         return
+    if getattr(app,"checking_release",False):return
+    app.checking_release=True
     queue=SimpleQueue()
     def worker():
         try:
             queue.put(latest())
-        except (OSError,ValueError,http.client.HTTPException,subprocess.SubprocessError):
+        except (OSError,ValueError,http.client.HTTPException):
             queue.put(None)
     def finish():
         if queue.empty():
             app.root.after(250,finish)
             return
+        app.checking_release=False
         tag=queue.get()
         if tag and app.cfg["network"]:
             app.new_release=tag
+            if getattr(app,"preview",None):app.preview.next_snapshot=0
             badge(app)
     threading.Thread(target=worker,daemon=True).start()
     app.root.after(250,finish)

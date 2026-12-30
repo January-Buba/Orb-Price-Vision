@@ -77,8 +77,7 @@ def button(parent, text, fn, active=False, **layout):
                   activeforeground=theme.BG, relief="flat", borderwidth=0, cursor="hand2",
                   font=("Segoe UI",10,"bold"), padx=13, pady=7, command=fn)
     b.pack(**({"side":"left","padx":(0,7)} | layout))
-    b.bind("<Enter>", lambda e:b.config(bg=theme.GLOW if active else theme.HOVER))
-    b.bind("<Leave>", lambda e:b.config(bg=bg))
+    theme.style_action(b,active)
     return b
 
 
@@ -373,7 +372,11 @@ class Dashboard:
                     self.populate()
         else:
             self.main=tk.Frame(self.host,bg=theme.BG)
-            header=row(self.main,pady=(0,16))
+            header=row(self.main,pady=(0,12))
+            rail=row(self.main,theme.LINE,pady=(0,12))
+            rail.config(height=2)
+            tk.Frame(rail,bg=theme.ACCENT).place(relwidth=.12,relheight=1)
+            tk.Frame(rail,bg=theme.VIOLET).place(relx=.12,relwidth=.04,relheight=1)
             label(header,self.names[page],22,theme.INK,True,side="left")
             jump=button(header,self.tr("Поиск   Ctrl+K","Search   Ctrl+K"),self.open_commands,padx=15)
             jump.icon=symbol(jump,0xE721,15,theme.VIOLET)
@@ -410,6 +413,7 @@ class Dashboard:
         label(self.main,t("Изменения действуют сразу. Клавиши выключенного модуля не работают.","Changes apply at once. The keys of a disabled module do nothing."),9,theme.SOFT,pady=(0,8))
         for key,hotkey,title,about in modules.MODULES:
             card=row(self.main,theme.PANEL,pady=2)
+            round_panel(card,9)
             on=tk.BooleanVar(value=self.cfg[key])
             top=row(card,padx=12,pady=(2,0))
             tk.Checkbutton(top,text=t(*title),variable=on,command=lambda key=key,on=on:self.set_module(key,on.get()),bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,
@@ -418,6 +422,7 @@ class Dashboard:
             label(card,t(*about),9,theme.SOFT,padx=(38,12),pady=(0,4)).config(wraplength=max(400,self.win.winfo_width()-310))
 
         panel=row(self.main,theme.PANEL,pady=2)
+        round_panel(panel,9)
         def toggle(parent,title,value,command):
             tk.Checkbutton(parent,text=title,variable=value,command=command,
                            bg=theme.PANEL,fg=theme.INK,selectcolor=theme.FIELD,activebackground=theme.PANEL,
@@ -1388,7 +1393,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","2.14.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","3.0.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:

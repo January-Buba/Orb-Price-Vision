@@ -213,8 +213,9 @@ class Vision(Dashboard,Overlay):
 
     def knob_tick(self):
         self.root.after(150,self.knob_tick)
+        held=desktop.alt_held()
         for i,knob in enumerate(self.knobs):
-            knob.tick(desktop.alt_held() and (i==0 or "bar" not in self.cfg["pinned"]))
+            knob.tick(held and (i==0 or "bar" not in self.cfg["pinned"]))
 
     def clip_action(self):
         if not self._busy:
@@ -657,7 +658,7 @@ if __name__=="__main__":
                     import preview_desktop
                     try:
                         app.preview=preview_desktop.Preview(app)
-                        app.win.title("Orb Price Vision   ·   2.14.0")
+                        app.win.title("Orb Price Vision   ·   3.0.0")
                     except OSError:
                         logging.exception("Cannot launch desktop")
                         app.restore()

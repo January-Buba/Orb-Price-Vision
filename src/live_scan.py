@@ -524,9 +524,11 @@ class LiveScan:
 
     def tick(self):
         app=self.app
-        self.token=app.root.after(125,self.tick)
+        active=self.busy or not self.pending.empty() or self.request or self.click or self.shown or self.monitor or getattr(app,"_army_reading",False) or getattr(app,"_scanning",False) or getattr(app,"_stash_scanning",False)
+        interval=125 if active or automatic(app.cfg) or getattr(app,"_scan_token",None) else 500
+        self.token=app.root.after(interval,self.tick)
         manual=getattr(app,"_scan_token",None)
-        enabled=app.cfg["live_ritual"] or app.cfg["live_runes"] or automatic(app.cfg)
+        enabled=app.cfg['live_ritual'] or app.cfg['live_runes'] or automatic(app.cfg)
         area=game_rect() if manual or self.monitor or getattr(app,"_army_reading",False) or app.cfg.get("auto_mission") or app.cfg.get("auto_reserve") or app.cfg.get("auto_temple") or (enabled and app.ninja._cache) else None
         if area!=self.area:
             old=self.area

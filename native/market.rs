@@ -55,3 +55,44 @@ pub fn floor(data: &Value) -> Value {
         .collect();
     json!(indexes)
 }
+
+// Each row contains an offer index, a group-local seller number and its price.
+// Sort seller minima once and skip the current seller by rank for each comparison.
+pub fn review(data: &Value) -> Value {
+    use std::collections::HashMap;
+    let mut output = Vec::new();
+    for group in data["groups"].as_array().unwrap() {
+        let mut minima = HashMap::<u64, f64>::new();
+        let mut offers = Vec::new();
+        for row in group.as_array().unwrap() {
+            let seller = row[1].as_u64().unwrap();
+            let price = row[2].as_f64().unwrap();
+            if price <= 0.0 || !price.is_finite() { continue; }
+            minima.entry(seller).and_modify(|p| *p = p.min(price)).or_insert(price);
+            offers.push((row[0].as_u64().unwrap(), seller, price));
+        }
+        let mut sorted: Vec<_> = minima.into_iter().collect();
+        sorted.sort_unstable_by(|a,b| a.1.total_cmp(&b.1));
+        let ranks: HashMap<_,_> = sorted.iter().enumerate().map(|(i,x)| (x.0,i)).collect();
+        let mut clean = HashMap::<u64, f64>::new();
+        let mut warnings = Vec::new();
+        let n = sorted.len().saturating_sub(1);
+        for (index,seller,price) in offers {
+            if n >= 4 {
+                let rank = ranks[&seller];
+                let peer = |i: usize| sorted[i + usize::from(i >= rank)].1;
+                let mid = (peer((n-1)/2) + peer(n/2)) / 2.0;
+                if peer(n/4) >= 0.7*mid && peer((n-1)*3/4) <= 1.6*mid && price < 0.7*mid {
+                    warnings.push(json!([index,mid,n]));
+                    continue;
+                }
+            }
+            clean.entry(seller).and_modify(|p| *p = p.min(price)).or_insert(price);
+        }
+        let band = if clean.len() >= 4 {
+            range(&json!({"values":clean.into_values().collect::<Vec<_>>(),"anonymous":false}))
+        } else {Value::Null};
+        output.push(json!([warnings,band]));
+    }
+    Value::Array(output)
+}
