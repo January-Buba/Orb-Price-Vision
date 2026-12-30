@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="screenshots/orb-of-annulment.png" width="144" alt="Сфера отмены">
+
 # Orb Price Vision
 
 **Игровой оверлей для Path of Exile 2**
@@ -20,7 +22,17 @@ Windows x64 · Русский и английский клиенты · Бесп
 | **Shift+F8** | План Храма Атзири с подсказками по размещению комнат |
 | **Esc** | Скрывает игровые панели |
 
-[Оценка предметов](screenshots/appraisal.png) · [Награды Ритуала](screenshots/ritual.png) · [Рынок](screenshots/market.png) · [Обзор](screenshots/overview.png)
+## Интерфейс в игре
+
+<table>
+<tr><th width="50%">Alt+E · Оценка предмета</th><th width="50%">Разбор цены и награды Ритуала</th></tr>
+<tr>
+<td valign="top"><a href="screenshots/offers.png"><img src="screenshots/offers.png" width="100%" alt="Золотое кольцо — свойства, предложения шести продавцов и рекомендации для продажи"></a></td>
+<td valign="top"><a href="screenshots/breakdown.png"><img src="screenshots/breakdown.png" width="100%" alt="Сравнение цен колец с разным запасом здоровья"></a><br><br><a href="screenshots/ritual.png"><img src="screenshots/ritual.png" width="100%" alt="Награды Ритуала с координатами и ценами"></a></td>
+</tr>
+</table>
+
+Цены на снимках приведены для примера. Нажмите на изображение, чтобы открыть его в полном размере.
 
 ## Первый запуск
 
