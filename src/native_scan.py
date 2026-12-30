@@ -89,3 +89,26 @@ def occupied(img,rectangles):
             return flags
     except (AttributeError,OSError):
         pass
+
+
+@lru_cache(maxsize=1)
+def _snap_fn():
+    fn=ctypes.CDLL(str(NATIVE/"orb_scan.dll")).snap_v1
+    ptr,size=ctypes.c_void_p,ctypes.c_size_t
+    fn.argtypes=(ptr,size,size,ptr,size,ctypes.c_int)
+    fn.restype=ctypes.c_int
+    return fn
+
+
+def snap(table,slots,radius):
+    import numpy as np
+    if scanner() is None or table.ndim!=2 or table.dtype!=np.int32 or not table.flags.c_contiguous:
+        return None
+    h,w=table.shape
+    rows=np.array(slots,dtype=np.int32,order="C",copy=True)
+    if rows.shape!=(len(slots),4) or min(h,w)<1:return None
+    try:
+        count=_snap_fn()(table.ctypes.data,w-1,h-1,rows.ctypes.data,len(rows),radius)
+    except (AttributeError,OSError):
+        return None
+    return list(map(tuple,rows[:count].tolist())) if count>=0 else None

@@ -45,6 +45,7 @@ def test_temple_comparison_refreshes_after_manual_edit(monkeypatch):
     import temple
     monkeypatch.setattr(strategy, "_cache", {})
     state = dict(temple.empty(), hand=[{"k": "path"}]*3)
+    state["board"][40]="architect"
     with patch.object(strategy, "_run", wraps=strategy._run) as run:
         plans = temple.compare_plans(state)
         first = plans["rush"]["steps"][0]["i"]

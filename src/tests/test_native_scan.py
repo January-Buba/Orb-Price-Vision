@@ -129,3 +129,27 @@ def test_component_cache_releases_empty_screenshot(monkeypatch):
     del img
     gc.collect()
     assert ref() is None
+
+
+def test_snap_borders_and_ties():
+    if not native_scan.scanner():
+        pytest.skip("Optional native module missing")
+    rng=np.random.default_rng(413)
+    slots=[(0,0,20,20),(90,72,30,30),(14,32,50,45),(56,20,15,40)]
+    for density in (0,.12,.4,.7,1):
+        mask=rng.random((100,120))<density
+        ii=np.pad(mask.cumsum(0).cumsum(1),((1,0),(1,0))).astype(np.int32)
+        for radius in (3,7,12,16):
+            assert native_scan.snap(ii,slots,radius)==stash_scan._snap_numpy(ii,100,120,slots,radius)
+
+
+def test_integrals_do_not_hold_screenshot():
+    import weakref, gc
+    from PIL import Image
+    image=Image.new("RGB",(800,600),"navy")
+    ref=weakref.ref(image)
+    stash_scan._navy_integral(image)
+    stash_scan._slot_bg_integral(image)
+    del image
+    gc.collect()
+    assert ref() is None

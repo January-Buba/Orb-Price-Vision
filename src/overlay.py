@@ -63,7 +63,7 @@ LOOT_PATH = APP_DIR / "loot_session.json"
 
 DEFAULT_CONFIG = {
     "league": "Conquerors of Wraeclast",
-    "hotkey_price_check": "alt+e",
+    "hotkey_price_check": "ctrl+e",
     "hotkey_scan": "ctrl+f",
     "hotkey_currency": "f6",
     "hotkey_expedition": "shift+f7",
@@ -350,6 +350,7 @@ def save_hotkeys(hotkeys: dict, path=None) -> None:
         data = {}
     for config_key, _label in HOTKEY_ACTIONS:
         data[config_key] = hotkeys.get(config_key, "")
+    data["price_key_v340"]=True
     storage.write(path, data)
 
 
@@ -1342,7 +1343,7 @@ class LootTracker:
     """Session + per-map log of items Pierre price-checked.
 
     Deliberately NOT automatic drop detection (constant OCR is
-    ToS-gray and unreliable): items land here via Alt+E price
+    ToS-gray and unreliable): items land here via manual price
     checks. Shift+F11 (or the panel button) closes the current
     map and starts the next, so div/hour and per-map totals are
     real. Ctrl+F scans stay display-only (logging whole
@@ -1483,7 +1484,7 @@ def loot_lines(loot: LootTracker, rates: dict,
         lines.append(f"[#{e.get('map', 1)}] {item_title(e['name']):<34} "
                      f"{format_price(e['divine'], rates):>10}")
     if not loot.entries:
-        lines.append("Nothing yet — Alt+E items and they land here.")
+        lines.append("Nothing yet — checked items appear here.")
     lines.append("")
     hk = hotkeys or HOTKEY_DEFAULTS
     lines.append(f"{display_hotkey(hk['hotkey_loot_new_map'])} / button: "
@@ -2007,8 +2008,10 @@ class Overlay:
             if before is None:  # asked for with the button, so say why nothing is priced
                 self.show("Orb Price Vision", self.tr("Оценка предметов выключена на вкладке «Модули»", "Item prices are off on the Modules page"))
             return
+        from price_sources import exchange_gem
+        lineage=exchange_gem(item,getattr(self.ninja,"_cache",None))
         equipment=item.rarity in ("Rare","Magic","Unique") or (
-            item.rarity=="Gem" and not item.base_type.startswith("Uncut "))
+            item.rarity=="Gem" and not lineage and not item.base_type.startswith("Uncut "))
         if item.rarity=="Unique" and item.unidentified:
             from trade_hud import TradeHUD
             TradeHUD(self,item).open()
@@ -2030,7 +2033,7 @@ class Overlay:
                 except TradeUnavailable:
                     from price_sources import NinjaPrices
                     prices = NinjaPrices(client.league)
-                name = item.market_name
+                name = item.base_type.replace("’", "'") if lineage else item.market_name
                 value = prices.lookup(name or "")
                 if item.rarity in ("Rare", "Magic") or item.unidentified:
                     value = None
@@ -2038,7 +2041,7 @@ class Overlay:
                     value = 1
                 message = self.tr("Нет оценки. Сравните цены на сайте торговли.", "No estimate. Compare on Trade.")
                 from reward_info import guide
-                drops=guide(item.name,prices,self.cfg["lang"]=="ru")
+                drops="" if lineage else guide(item.name,prices,self.cfg["lang"]=="ru")
                 def complete():
                     self._busy = False
                     if loot is not self.loot:
@@ -2049,7 +2052,7 @@ class Overlay:
                         actions=[(self.tr("Оценить на рынке","Check market"),lambda:self.open_appraisal(item))]
                     if value is not None:
                         count = item.stack_size or 1
-                        self.show(self.item_title(item.display_name), f"{format_price(value, prices.rates)} × {count}  =  {format_price(value*count, prices.rates)}"+f"\npoe.ninja   •   {client.status}   •   {client.age_text()}"+drops,icon_name=item.name,actions=actions if comparable else None)
+                        self.show(self.item_title(name if lineage else item.display_name), f"{format_price(value, prices.rates)} × {count}  =  {format_price(value*count, prices.rates)}"+f"\npoe.ninja   •   {client.status}   •   {client.age_text()}"+drops,icon_name=item.name,actions=actions if comparable else None)
                     else:
                         self.show(self.item_title(item.display_name), message+"\n"+"\n".join(item.explicit_mods[:8])+drops,actions=actions,icon_name=item.name)
                     self.changed()
@@ -2584,7 +2587,7 @@ class Overlay:
                 body = ("Nothing priced found on screen.\n\n"
                         "Ctrl+F auto-detects stash / reward / printed "
                         "windows. Gear rewards aren't icon-priced — "
-                        "hover + Alt+E for those.")
+                        "use the price check hotkey for those.")
                 pill = [(img.width // 2, img.height - 40,
                          "Nothing priced found")]
                 self._show_scan_results([], [], pill,
@@ -2614,7 +2617,7 @@ class Overlay:
                          f"  •  {len(matches)} items")
             if icon_result and icon_result["unmatched_cells"]:
                 lines.append(f"{icon_result['unmatched_cells']} reward "
-                             "icons unrecognized (gear — Alt+E to price)")
+                             "icons unrecognized (gear — use price check)")
             lines.append(f"League: {self.league_title(self.cfg['league'])}  •  poe.ninja prices")
             # Price labels on the reward icons themselves — the core
             # deliverable: glance at the grid, grab the starred one.
@@ -2844,7 +2847,7 @@ class Overlay:
             lines.append("")
             lines.append(f"Combined total: "
                          f"{format_total_price(combined, ninja.rates)} • {mode}")
-            lines.append("Estimate only — Alt+E anything valuable to confirm.")
+            lines.append("Estimate only — check anything valuable to confirm.")
             priced = (len(result["matches"]) if result else 0) \
                 + (len(inv_result["matches"]) if inv_result else 0)
             self._last_stash_suspicious = stash_result_suspicious(
@@ -3106,6 +3109,12 @@ class Overlay:
             except OSError as e:
                 print(f"[keybinds] could not save config.json: {e!r}")
         self._refresh_settings_buttons()
+        if getattr(self,"preview",None):
+            self.preview.next_snapshot=0
+        for group in ("_module_keys","_home_keys"):
+            for widget,key,suffix in getattr(self,group,()):
+                if widget.winfo_exists():
+                    widget.config(text=self.local(display_hotkey(self.hotkeys[key]))+suffix)
 
     def settings_panel(self):
         """Keybind editor: click an action, press the new combo.

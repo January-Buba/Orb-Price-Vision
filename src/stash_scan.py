@@ -3105,19 +3105,19 @@ _NAVY_II_CACHE: dict = {}
 
 def _navy_integral(img):
     hit = _NAVY_II_CACHE.get("entry")
-    if hit is not None and hit[0] is img:
+    if hit is not None and hit[0]() is img:
         return hit[1]
     np = _require_numpy()
     import native_scan
     ii=native_scan.background(np.asarray(img),True,navy=True)
     if ii is not None:
         result=ii,(img.height,img.width)
-        _NAVY_II_CACHE["entry"]=(img,result)
+        _NAVY_II_CACHE["entry"]=(weakref.ref(img),result)
         return result
     mask = _navy_mask(img)
     ii = np.zeros((mask.shape[0] + 1, mask.shape[1] + 1), dtype=np.int32)
     ii[1:, 1:] = np.cumsum(np.cumsum(mask, axis=0), axis=1)
-    _NAVY_II_CACHE["entry"] = (img, (ii, mask.shape))
+    _NAVY_II_CACHE["entry"] = (weakref.ref(img), (ii, mask.shape))
     return ii, mask.shape
 
 
@@ -3226,12 +3226,22 @@ def detect_slots(img, region=(0.0, 0.105, 0.262, 0.86),
         if not any(abs(s[0] - u[0]) < 12 * scale and abs(s[1] - u[1]) < 12 * scale
                    for u in uniq):
             uniq.append(s)
-    snapped = _refine_slots(img, uniq, scale)
-    if not include_unsnapped or not uniq:
-        return snapped
-    ii, (mh, mw) = _slot_bg_integral(img)
+    if not uniq:return []
+    # Only pixels inside these bounds can participate in either snap pass.
+    halo=round(22*scale)+3
+    xlo=max(0,min(s[0] for s in uniq)-halo)
+    ylo=max(0,min(s[1] for s in uniq)-halo)
+    xhi=min(width,max(x+w for x,y,w,h in uniq)+halo)
+    yhi=min(height,max(y+h for x,y,w,h in uniq)+halo)
+    if xhi<=xlo or yhi<=ylo:return []
+    panel=img.crop((xlo,ylo,xhi,yhi))
+    local=[(x-xlo,y-ylo,w,h) for x,y,w,h in uniq]
+    snapped=[(x+xlo,y+ylo,w,h) for x,y,w,h in _refine_slots(panel,local,scale)]
+    if not include_unsnapped:return snapped
+    ii, (mh, mw) = _slot_bg_integral(panel)
 
     def navy_frac(x, y, w, h):
+        x,y=x-xlo,y-ylo
         x0, y0 = max(0, x), max(0, y)
         x1, y1 = min(mw, x + w), min(mh, y + h)
         if x1 <= x0 or y1 <= y0:
@@ -3301,11 +3311,11 @@ _SLOT_BG_LOCK = _threading.Lock()
 def _slot_bg_integral(img):
     # Stash + inventory scans run in parallel on the same
     # screenshot: single-entry cache thrashed/recomputed the
-    # full-frame integral. Key by image identity (holding a ref
+    # full-frame integral. Key by image identity (checking a weak ref
     # so the id can't be reused), bounded to the last 2 frames.
     with _SLOT_BG_LOCK:
         hit = _SLOT_BG_II_CACHE.get(id(img))
-        if hit is not None and hit[0] is img:
+        if hit is not None and hit[0]() is img:
             return hit[1]
         # Evict before allocating another full-size table. Keep the
         # previous frame available to any overlapping inventory scan.
@@ -3320,7 +3330,7 @@ def _slot_bg_integral(img):
             mask = _slot_bg_mask_array(pixels)
             ii = np.zeros((shape[0]+1,shape[1]+1),dtype=np.int32)
             ii[1:,1:] = np.cumsum(np.cumsum(mask,axis=0,dtype=np.int32),axis=1,dtype=np.int32)
-        _SLOT_BG_II_CACHE[id(img)] = (img, (ii, shape))
+        _SLOT_BG_II_CACHE[id(img)] = (weakref.ref(img), (ii, shape))
         return ii, shape
 
 
@@ -3366,6 +3376,20 @@ def _refine_slots(img, slots, scale):
     ii, (mh, mw) = _slot_bg_integral(img)
 
     radius = int(round(22 * scale))
+    import native_scan
+    out=native_scan.snap(ii,slots,radius)
+    if out is None:
+        out=_snap_numpy(ii,mh,mw,slots,radius)
+    uniq = []
+    for s in sorted(out, key=lambda s: (s[1], s[0])):
+        if not any(abs(s[0] - u[0]) < 12 * scale
+                   and abs(s[1] - u[1]) < 12 * scale for u in uniq):
+            uniq.append(s)
+    return uniq
+
+
+def _snap_numpy(ii,mh,mw,slots,radius):
+    np=_require_numpy()
     coarse_off = np.arange(-radius, radius + 1, 3)
     fine_off = np.arange(-3, 4)
     rects = np.asarray(slots, dtype=int)
@@ -3401,12 +3425,7 @@ def _refine_slots(img, slots, scale):
             best_f = np.where(improve, top, best_f)
     out = [(int(bx[i]), int(by[i]), int(ws[i]), int(hs[i]))
            for i in range(len(slots)) if best_f[i] >= 0.06]
-    uniq = []
-    for s in sorted(out, key=lambda s: (s[1], s[0])):
-        if not any(abs(s[0] - u[0]) < 12 * scale
-                   and abs(s[1] - u[1]) < 12 * scale for u in uniq):
-            uniq.append(s)
-    return uniq
+    return out
 
 
 _NAME_CATS_CACHE: dict = {}

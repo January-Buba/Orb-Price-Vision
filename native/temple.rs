@@ -332,7 +332,11 @@ impl Rules {
                 break;
             }
         }
-        a.push((4, "atziri"));
+        // The Architect unlocks the card, not the route to Atziri.
+        // Recompute from this board on every scan and simulated placement.
+        if self.goal != "rush" || a.iter().any(|&(i,k)| k=="key" && v.inside[i]) {
+            a.push((4, "atziri"));
+        }
         a
     }
     fn total(&self, v: &View) -> f64 {
@@ -514,11 +518,11 @@ impl Rules {
             let next = goals.iter().find(|x| v.gap[x.0] > 0).map(|x| x.0);
             let diff = |j: usize| (v.gap[j] as f64 - w.gap[j] as f64).clamp(-9., 9.);
             let step = next.map_or(0., diff);
-            let side: f64 = goals
+            let side: f64 = if rush { 0. } else { goals
                 .iter()
                 .filter(|x| Some(x.0) != next)
                 .map(|x| diff(x.0))
-                .sum();
+                .sum() };
             let road = c.k == self.path;
             let away = step > 0.
                 && next.is_some_and(|g| {
@@ -526,7 +530,7 @@ impl Rules {
                         .iter()
                         .any(|&(j, d)| c.ex & (1 << d) != 0 && distance(j, g) < distance(i, g))
                 });
-            return step * 100. + side * (if rush { 30. } else { 8. })
+            return step * 100. + side * 8.
                 - if away { 45. } else { 0. }
                 - if step > 0. && !road { 25. } else { 0. }
                 + (if step > 0. || side > 0. && road {
@@ -705,6 +709,8 @@ pub fn plan(s: &Value) -> Value {
                 }
                 for (gain, i, after) in spots.into_iter().take(5) {
                     if r.goal=="snake" && gain<0. {continue;}
+                    if r.goal=="rush" && r.name(c.k)!="key" &&
+                        !r.aims(w).iter().any(|&(j,_)| !w.inside[j]) {continue;}
                     let mut path = steps.clone();
                     path.push((c, i));
                     next.push((
@@ -738,10 +744,19 @@ pub fn plan(s: &Value) -> Value {
                     best=line.clone();
                 }
             }
-        } else {best = beams[0].3.clone()}
+        } else {
+            best = beams[0].3.clone();
+            if r.goal=="rush" {
+                let (_,view,left,_)=&beams[0];
+                if r.aims(view).iter().all(|&(i,_)|view.inside[i])
+                    && !left.iter().any(|c|r.name(c.k)=="key") {
+                    break;
+                }
+            }
+        }
     }
     // Keep the side-panel recommendation aligned with the best multi-card line.
-    if r.goal=="snake" {
+    if matches!(r.goal.as_str(), "snake" | "rush") {
         if let Some(&(card,first))=best.first() {
             choices[card.n].sort_by_key(|row|row["i"]!=first);
         }
@@ -755,6 +770,9 @@ pub fn plan(s: &Value) -> Value {
     let mut steps = vec![];
     while !best.is_empty() {
         let goal = r.aims(&w).iter().find(|x| w.gap[x.0] > 0).map(|x| x.0);
+        if r.goal=="rush" && goal.is_none() && !best.iter().any(|(c,_)|r.name(c.k)=="key") {
+            break;
+        }
         let mut index = 0;
         if matches!(r.goal.as_str(), "rush" | "vaults") {
             if let Some(g) = goal {

@@ -165,6 +165,16 @@ original=dict(app.cfg)
 app.cfg.update(guest_trade=True,network=True)
 app.game_active=lambda:True
 app.win.withdraw()
+from price_sources import NinjaPrices,LINEAGE
+lineage="Класс предмета: Камни поддержки\nРедкость: Камень\nБесславие Зерфи\n--------\nУровень: 1"
+prices=NinjaPrices(app.cfg["league"],by_name={"zerphi's infamy":(3.86,LINEAGE)})
+with patch.object(app.root,"clipboard_get",return_value=lineage),patch.object(app.ninja,"prices",return_value=prices),patch.object(app,"show") as shown,patch("trade_hud.TradeHUD.open") as opened:
+    app.read_item(-1)
+    app.root.after(500,app.root.quit)
+    app.root.mainloop()
+    assert not opened.called and shown.called, (opened.call_args,shown.call_args)
+    assert all(v in shown.call_args.args[1] for v in ("× 1","poe.ninja","3.86")),shown.call_args
+print("lineage OK")
 with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.market.find",return_value=((sample_quote,),False)) as lookup,patch("webbrowser.open") as browser:
     import ctypes
     user=ctypes.windll.user32
@@ -207,14 +217,14 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     click(view.t("+ Сравнить","+ Compare"))
     assert len(app.price_pins)==1
     click(view.t("‹ Рынок","‹ Market"))
-    click(view.t("Анализ","Analyze"))
-    click(view.t("Потенциал","Potential"))
-    click(view.t("‹ Анализ","‹ Analysis"))
-    click(view.t("‹ Рынок","‹ Market"))
-    click(view.t("История","History"))
+    captions={child["text"] for frame in view.parent.winfo_children() for child in frame.winfo_children()
+              if isinstance(child,tk.Label)}
+    assert {"Анализ редкого предмета","Потенциал свойств","История цен","Условия поиска","Разбор цены"}<=captions
+    view.viewport.event_generate("<MouseWheel>",delta=-120,x=10,y=10,rootx=view.viewport.winfo_rootx()+10,rooty=view.viewport.winfo_rooty()+10)
+    app.root.update()
+    assert view.viewport.yview()[0]>0,(view.viewport.yview(),view.viewport.bbox("all"),view.viewport.bindtags(),app.root.bind("<MouseWheel>"))
     click(view.t("24 ч","24h"))
     assert any(isinstance(w,tk.Canvas) for w in view.parent.winfo_children())
-    click(view.t("‹ Рынок","‹ Trade"))
     assert lookup.call_count==1
     def toggle_stat():
         stat=next(w for row in view.parent.winfo_children() for w in row.winfo_children()
@@ -229,12 +239,10 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     for key in ("1","2","0","Готово"):
         click(key)
     assert view.overrides["explicit.stat_3299347043"]==(90,120)
-    click("Модель")
     click("100")
     for key in ("1","5","0","Готово"):
         click(key)
     assert view.simulated["explicit.stat_3299347043"]==150
-    view.settings()
     click("В сети")
     assert view.options["status"]=="online"
     view.reset()
@@ -305,10 +313,9 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     app.root.update()
     assert any("ориентир за 24" in str(w.cget("text")) for w in tablet.results.winfo_children() if "text" in w.keys())
     for metric in ("minimum","median","average"):
-        tablet.history(1,"chaos",metric)
+        tablet.change_chart(1,"chaos",metric)
         app.root.update()
     tablet.home()
-    tablet.insights()
     app.root.update()
     assert lookup.call_count==2
     app.hide()
@@ -320,6 +327,13 @@ import modules
 app.render(0)
 app.render(8)
 app.win.update()
+from preview_desktop import snapshot
+saved_keys=dict(app.hotkeys)
+app.apply_hotkeys(dict(saved_keys,hotkey_price_check="ctrl+q",hotkey_scan="ctrl+g"),save=False)
+app.win.update()
+assert snapshot(app)["keys"][:2]==["Ctrl+Q","Ctrl+G"]
+assert [w["text"] for w,key,_ in app._module_keys][:4]==["Ctrl+Q","Ctrl+G","Ctrl+G","Ctrl+G"]
+app.apply_hotkeys(saved_keys,save=False)
 def controls(parent):
     for child in parent.winfo_children():
         if isinstance(child,tk.Checkbutton):

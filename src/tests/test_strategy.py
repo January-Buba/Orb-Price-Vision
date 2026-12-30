@@ -103,3 +103,26 @@ def test_old_siege_settings_ignored():
     import preferences
     cfg=preferences.clean({"siege_model":{"hp":500,"damage":20},"auto_mission":True})
     assert "siege_model" not in cfg and cfg["auto_mission"]
+
+
+def test_rush_cycle():
+    s=dict(temple.empty(),goal="rush",hand=[{"k":"path"}]*4)
+    assert not strategy.route(s)["steps"]
+    s["board"][74]="architect"
+    first=strategy.route(s)
+    assert [a["what"] for a in first["aims"]]==["architect"]
+    assert [step["i"] for step in first["steps"]]==[75]
+    s["board"][75]="path"
+    assert not strategy.route(s)["steps"]
+    s["board"][78]="key"
+    plan=strategy.route(s)
+    assert [a["what"] for a in plan["aims"]]==["key"]
+    assert plan["steps"][0]["i"]==77
+    s["board"][77]="path"
+    linked=strategy.route(s)
+    assert [a["what"] for a in linked["aims"]]==["key","atziri"]
+    assert "Атзири" in temple.objective(lambda r,e:r,s,linked)
+    s["board"][78]=None
+    reset=strategy.route(s)
+    assert [a["what"] for a in reset["aims"]]==["architect"]
+    assert not reset["steps"]

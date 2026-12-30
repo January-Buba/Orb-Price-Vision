@@ -284,3 +284,45 @@ pub unsafe extern "C" fn engine_v1(
     })
     .unwrap_or(-1)
 }
+
+/// Snap rectangles to the best local background. Caller supplies a padded
+/// integral image of (w+1)*(h+1) i32s, and n non-aliasing [x,y,w,h] rows.
+#[no_mangle]
+pub unsafe extern "C" fn snap_v1(
+    table: *const i32, w: usize, h: usize, rows: *mut i32, n: usize, radius: i32,
+) -> i32 {
+    if table.is_null() || rows.is_null() || w > 16384 || h > 16384 ||
+        n > 65536 || !(0..=96).contains(&radius) { return -1; }
+    let ii = slice::from_raw_parts(table, (w+1)*(h+1));
+    let rects = slice::from_raw_parts_mut(rows, n*4);
+    if rects.iter().any(|&v| !(-65536..=65536).contains(&v)) { return -1; }
+    let mut count=0;
+    for i in 0..n {
+        let (mut x,mut y,rw,rh)=(rects[i*4],rects[i*4+1],rects[i*4+2],rects[i*4+3]);
+        let fraction=|a:i32,b:i32| {
+            let x0=a.clamp(0,w as i32) as usize;
+            let x1=(a+rw).clamp(0,w as i32) as usize;
+            let y0=b.clamp(0,h as i32) as usize;
+            let y1=(b+rh).clamp(0,h as i32) as usize;
+            if x0>=x1 || y0>=y1 {return 0.;}
+            let at=|x:usize,y:usize| ii[y*(w+1)+x] as f64;
+            (at(x1,y1)-at(x1,y0)-at(x0,y1)+at(x0,y0))/((x1-x0)*(y1-y0)) as f64
+        };
+        let mut best=fraction(x,y);
+        for (r,step,margin) in [(radius,3,0.01),(3,1,0.005)] {
+            let mut top=(best,x,y);
+            for dy in (-r..=r).step_by(step) {
+                for dx in (-r..=r).step_by(step) {
+                    let score=fraction(x+dx,y+dy);
+                    if score>top.0 {top=(score,x+dx,y+dy);}
+                }
+            }
+            if top.0>best+margin {(best,x,y)=top;}
+        }
+        if best>=0.06 {
+            rects[count*4..count*4+4].copy_from_slice(&[x,y,rw,rh]);
+            count+=1;
+        }
+    }
+    count as i32
+}

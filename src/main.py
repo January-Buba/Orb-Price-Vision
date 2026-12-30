@@ -256,8 +256,8 @@ class Vision(Dashboard,Overlay):
         network_changed=cfg["network"]!=self.cfg["network"]
         if cfg["network"] and not self.cfg["network"]:
             if not messagebox.askyesno("poe.ninja",self.tr(
-                "Подключить цены и значки poe.ninja и проверку новых версий на GitHub? При включённом автопоиске Alt+E отправляет на рынок PoE 2 лигу и фильтры вещи. Снимки и полный текст из буфера остаются на ПК.",
-                "Enable poe.ninja prices, icons and GitHub update checks? With auto-search enabled, Alt+E sends league and item filters to PoE 2 trade. Screens and full clipboard text stay local."),parent=self.win):
+                "Подключить цены и значки poe.ninja и проверку новых версий на GitHub? При включённом автопоиске оценка предмета отправляет на рынок PoE 2 лигу и фильтры вещи. Снимки и полный текст из буфера остаются на ПК.",
+                "Enable poe.ninja prices, icons and GitHub update checks? With auto-search enabled, price check sends league and item filters to PoE 2 trade. Screens and full clipboard text stay local."),parent=self.win):
                 return False
         if hasattr(self,'live'):
             self.live.pause()
@@ -558,7 +558,11 @@ class Vision(Dashboard,Overlay):
                 import strategy,temple
                 trial=temple.empty()
                 trial["hand"]=[{"k":"path"}]
-                result["strategy"]=strategy.route(trial)["steps"][0]["i"]==67
+                waiting=not strategy.route(trial)["steps"]
+                trial["board"][49]="architect"
+                plan=strategy.route(trial)
+                result["strategy"]=bool(waiting and plan["steps"] and plan["steps"][0]["i"]==67
+                                        and [a["what"] for a in plan["aims"]]==["architect"])
             if "--screens" in sys.argv:
                 hwnd=desktop.u.GetParent(self.win.winfo_id())
                 ImageGrab.grab(window=hwnd).save(storage.HOME/f"page{i}.png")
@@ -665,7 +669,7 @@ if __name__=="__main__":
                     import preview_desktop
                     try:
                         app.preview=preview_desktop.Preview(app)
-                        app.win.title("Orb Price Vision   ·   3.3.0")
+                        app.win.title("Orb Price Vision   ·   3.4.0")
                     except OSError:
                         logging.exception("Cannot launch desktop")
                         app.restore()

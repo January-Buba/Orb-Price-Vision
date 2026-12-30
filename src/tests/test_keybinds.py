@@ -51,7 +51,7 @@ def test_sanitize_defaults_and_invalid():
     # Invalid hand-edited value -> default + problem, no crash.
     hotkeys, problems = overlay.sanitize_hotkeys(
         {"hotkey_price_check": "banana!!", "hotkey_scan": None})
-    assert hotkeys["hotkey_price_check"] == "alt+e"
+    assert hotkeys["hotkey_price_check"] == "ctrl+e"
     assert hotkeys["hotkey_scan"] == "ctrl+f"
     assert len(problems) == 2
     # Intentional unbind respected.
@@ -214,3 +214,15 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print(f"PASS {name}")
+
+
+def test_price_key_migration():
+    from preferences import clean
+    key="hotkey_price_check"
+    assert clean({})[key]=="ctrl+e"
+    assert clean({key:"Alt+E","evaluate_v2":True})[key]=="ctrl+e"
+    for combo in ("shift+q","","ctrl+e"):
+        assert clean({key:combo})[key]==combo
+    assert clean({**clean({}),key:"alt+e"})[key]=="alt+e"
+    conflict=clean({key:"alt+e","hotkey_scan":"ctrl+e"})
+    assert conflict[key]=="" and conflict["hotkey_scan"]=="ctrl+e"

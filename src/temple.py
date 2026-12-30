@@ -687,7 +687,8 @@ def page(tools):
             elif not opts:
                 line(t("Сейчас нет допустимых клеток. Сначала сделайте предыдущие ходы.","No valid cells yet. Play earlier steps first."))
             else:
-                line(t("Лучшее сейчас","Best now")+"  ·  "+cell(opts[0]["i"])+
+                best=t("Допустимо","Valid") if s["goal"]=="rush" and not current["steps"] else t("Лучшее сейчас","Best now")
+                line(best+"  ·  "+cell(opts[0]["i"])+
                      (t("     Ещё ","     Also ")+", ".join(cell(x["i"]) for x in opts[1:4]) if len(opts)>1 else ""),True)
                 if i is not None and choice["i"]==i:line(t("Просмотр","Preview")+"  ·  "+cell(i))
                 if not choice["connected"]:line(t("Комната пока не соединена с входом","Not connected to entrance yet"))
@@ -709,7 +710,10 @@ def page(tools):
                 left=aim["after"]
                 line(name(t,aim["what"])+" · "+(t("доступно","connected") if aim["connected"] else
                      t("после плана осталось ","remaining after plan ")+str(left) if left<99 else t("нет пути","blocked")))
-            line(t("Архитектор → ключница → Атзири","Architect → Royal Access → Atziri"),True)
+            if "key" not in s["board"] and not any(c["k"]=="key" for c in s["hand"]):
+                line(t("Ключницы нет · сначала победите Архитектора","No Royal Access · defeat the Architect first"),True)
+            else:
+                line(t("Ключница → Атзири","Royal Access → Atziri"),True)
         text.config(state="disabled")
     def select(n,mode=False):
         nonlocal editing,selected

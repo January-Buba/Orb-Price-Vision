@@ -122,6 +122,7 @@ def test_snake_opening_restricts_choices_and_preserves_other_modes():
     assert plan["blocked"][0][67]=="snake_start"
     state["hand"]=[{"k":"path","exits":4}]
     assert not strategy.route(state)["steps"]
+    state["board"][49]="architect"
     for goal in ("rush","farm","money"):
         state["goal"]=goal
         assert strategy.route(state)["steps"][0]["i"]==67
