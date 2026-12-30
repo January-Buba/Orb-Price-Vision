@@ -44,6 +44,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import weakref
 from pathlib import Path
 
 from price_sources import (EXCHANGE_CATEGORIES, UNIQUE_CATEGORIES,
@@ -3065,12 +3066,12 @@ def _binary_closing(mask, k: int):
     return window_sum(dilated, 1) == k * k
 
 
-# Single-entry caches keyed by image identity (holding a reference
-# so the id can't be reused): Ctrl+F tries 5 geometries on the SAME
+# Ctrl+F tries 5 geometries on the SAME
 # screenshot, and the navy mask / closing / component labeling /
 # integral image don't depend on geometry — recomputing them per
 # geometry cost ~2s of the reward scan (profiled 2026-12-19).
 _DETECT_CACHE: dict = {}
+_DETECT_LOCK = threading.Lock()
 _NAVY_II_CACHE: dict = {}
 
 
@@ -3131,8 +3132,9 @@ def detect_slots(img, region=(0.0, 0.105, 0.262, 0.86),
     # Navy components are geometry-independent: cache per screenshot
     # (Ctrl+F re-detects the same image at 5 geometries).
     cache_key = (img.size, tuple(region))
-    hit = _DETECT_CACHE.get("entry")
-    if hit is not None and hit[0] is img and hit[1] == cache_key:
+    with _DETECT_LOCK:
+        hit = _DETECT_CACHE.get(cache_key)
+    if hit is not None and hit[0]() is img:
         components = hit[2]
     else:
         x1, y1 = int(width * region[2]), int(height * region[3])
@@ -3158,10 +3160,23 @@ def detect_slots(img, region=(0.0, 0.105, 0.262, 0.86),
             mask = _slot_bg_mask_array(a)
         # Close holes punched by icon art (kernel ~15px at 1440p).
         k = max(5, int(round(15 * scale)) | 1)
-        components=native_scan.components(mask,k)
-        if components is None:
-            components=_label_components(_binary_closing(mask,k)[::3,::3])
-        _DETECT_CACHE["entry"] = (img, cache_key, components)
+        # Only the binary mask and height-dependent kernel affect components.
+        # Compare every bit across captures, even when only one cell changed.
+        # Never reuse item names, quantities or prices based on this mask.
+        packed = np.packbits(mask).tobytes()
+        if hit is not None and packed == hit[1]:
+            components = hit[2]
+        else:
+            components = native_scan.components(mask, k)
+            if components is None:
+                components = _label_components(_binary_closing(mask, k)[::3, ::3])
+        # Stash and inventory probes run concurrently. Keep two panel entries
+        # without retaining either screenshot or locking during image work.
+        with _DETECT_LOCK:
+            _DETECT_CACHE.pop(cache_key, None)
+            if len(_DETECT_CACHE) >= 2:
+                del _DETECT_CACHE[next(iter(_DETECT_CACHE))]
+            _DETECT_CACHE[cache_key] = (weakref.ref(img), packed, components)
     ds = 3
     slots = []
     for bx0, by0, bx1, by1, area in components:

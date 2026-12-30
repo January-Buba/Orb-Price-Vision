@@ -45,7 +45,15 @@ def main():
             x, y = 40 + i % 8 * 60, 160 + i // 8 * 63
             draw.rectangle((x, y, x + 51, y + 50), fill=(8, 10, 38))
         slots = stash_scan.detect_slots(img)
-        measure(f"detect ({len(slots)} slots)", lambda: stash_scan.detect_slots(img.copy()))
+        measure(f"repeat ({len(slots)} slots)", lambda: stash_scan.detect_slots(img.copy()))
+
+        def changed():
+            # Toggle a single mask bit so the component cache must miss.
+            color = (0, 0, 0) if img.getpixel((50, 200))[2] == 38 else (8, 10, 38)
+            img.putpixel((50, 200), color)
+            return stash_scan.detect_slots(img.copy())
+
+        measure("changed mask", changed)
 
 
 if __name__ == "__main__":

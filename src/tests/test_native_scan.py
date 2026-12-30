@@ -89,3 +89,43 @@ def test_navy_integral_odd_rows(channels):
     assert np.array_equal(native_scan.background(rgb, navy=True), mask)
     expected = np.pad(mask.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
     assert np.array_equal(native_scan.background(rgb, summed=True, navy=True), expected)
+
+
+def test_repeated_panel_compares_every_mask_bit(monkeypatch):
+    from PIL import Image
+    from unittest.mock import Mock
+    cache = {}
+    monkeypatch.setattr(stash_scan, "_DETECT_CACHE", cache)
+    components = Mock(wraps=native_scan.components)
+    monkeypatch.setattr(native_scan, "components", components)
+    img = Image.new("RGB", (640, 360))
+    img.paste((8, 10, 38), (40, 90, 60, 110))
+    slots = stash_scan.detect_slots(img)
+    assert slots
+    stash_scan.detect_slots(img, (0.6, 0, 1, 1))
+    other = img.copy()
+    other.putpixel((50, 100), (9, 10, 39))  # different RGB, same classification
+    assert stash_scan.detect_slots(other) == slots
+    assert components.call_count == 2
+
+    changed = other.copy()
+    changed.putpixel((50, 100), (0, 0, 0))
+    stash_scan.detect_slots(changed)
+    assert components.call_count == 3
+    assert stash_scan.detect_slots(Image.new("RGB", img.size)) == []
+    assert components.call_count == 4
+    stash_scan.detect_slots(img, (0, 0, 1, 1))
+    assert len(cache) == 2
+
+
+def test_component_cache_releases_empty_screenshot(monkeypatch):
+    import gc
+    import weakref
+    from PIL import Image
+    monkeypatch.setattr(stash_scan, "_DETECT_CACHE", {})
+    img = Image.new("RGB", (640, 360))
+    ref = weakref.ref(img)
+    assert not stash_scan.detect_slots(img)
+    del img
+    gc.collect()
+    assert ref() is None
