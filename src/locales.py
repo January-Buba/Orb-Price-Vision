@@ -5,6 +5,7 @@ import lexicon
 CATEGORIES={
     "∗":"Все категории","Currency":"Валюта","Fragments":"Фрагменты","Runes":"Руны",
     "Essences":"Сущности","Expedition":"Экспедиция","Ritual":"Ритуал",
+    "LineageSupportGems":"Династические камни поддержки",
     "UncutGems":"Неогранённые камни","SoulCores":"Ядра душ","Idols":"Идолы","Breach":"Разлом",
     "Delirium":"Делириум","Abyss":"Бездна","Verisium":"Веризий","Forgemarks":"Материалы кузницы",
     "UniqueWeapons":"Уникальное оружие","UniqueArmours":"Уникальная броня",

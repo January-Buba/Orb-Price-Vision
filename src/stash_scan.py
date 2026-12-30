@@ -47,7 +47,7 @@ import urllib.request
 import weakref
 from pathlib import Path
 
-from price_sources import (EXCHANGE_CATEGORIES, UNIQUE_CATEGORIES,
+from price_sources import (EXCHANGE_CATEGORIES, UNIQUE_CATEGORIES, LINEAGE,
                            USER_AGENT, _http_json, tls_context)
 
 from storage import HOME as APP_DIR
@@ -104,7 +104,7 @@ UNIQUE_MULTI_MATCH_MARGIN = 0.14
 # with margin only 0.17, so it stays rejected.
 UNIQUE_FLASK_MATCH_THRESHOLD = 0.50
 UNIQUE_FLASK_MATCH_MARGIN = 0.28
-MANIFEST_VERSION = 7    # v7: re-fetch uniques lost to a TLS failure
+MANIFEST_VERSION = 8    # v8: include lineage support gems
 PARTIAL_TTL_SECONDS = 3600  # retry an incomplete icon set this often
 # Offset-refined matches (searching nearby positions for a better
 # alignment) can overfit — cut skill gems matched runes at 0.73-0.78
@@ -254,7 +254,7 @@ def _ensure_icons(league: str, progress=None, stop=None) -> dict:
             url = ("https://poe.ninja/poe2/api/economy/exchange/"
                    f"current/overview?{q}")
         data, _ = _http_json(url, timeout=10)
-        return kind, cat, data
+        return data
 
     wanted: dict[str, dict] = {}
     failed: list[str] = []
@@ -263,13 +263,14 @@ def _ensure_icons(league: str, progress=None, stop=None) -> dict:
     jobs = ([("exchange", c) for c in EXCHANGE_CATEGORIES]
             + [("stash", c) for c in UNIQUE_CATEGORIES])
     with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = {pool.submit(fetch_overview, kind, cat): cat
+        futures = {pool.submit(price_sources.category_overview, league, fetch_overview, kind, cat): (kind, cat)
                    for kind, cat in jobs}
         for fut in as_completed(futures):
             try:
-                kind, cat, data = fut.result(timeout=20)
+                kind, cat = futures[fut]
+                data = fut.result(timeout=20)
             except Exception as e:  # noqa: BLE001 - skip a category, keep rest
-                failed.append(futures[fut])
+                failed.append(cat)
                 first_error = first_error or e
                 continue
             if kind == "exchange":
@@ -293,7 +294,7 @@ def _ensure_icons(league: str, progress=None, stop=None) -> dict:
                         f"{name} ({line.get('baseType', cat)})"
                 if key in wanted:
                     continue
-                w, h = _icon_footprint(image)
+                w, h = (1, 1) if cat == LINEAGE else _icon_footprint(image)
                 wanted[key] = {"url": image, "category": cat,
                                "name": name, "w": w, "h": h,
                                "base": line.get("baseType", "")}
@@ -3469,7 +3470,7 @@ def _refine_unmatched(img, rects, names, matrix, coarse, taken,
               if cats.get(names[i], set()) & {
                   "Ritual", "Essences", "Currency", "Fragments",
                   "Breach", "Delirium", "Verisium", "Abyss",
-                  "Expedition", "PrecursorTablets", "Forgemarks"}]
+                  "Expedition", "PrecursorTablets", "Forgemarks", LINEAGE}]
     center_vecs = _coarse_box_vectors(img, rects)
     center_scores = center_vecs @ coarse[allowed_idx].T
     shortlists = []
@@ -3644,7 +3645,7 @@ def _near_dup(rect, tried) -> bool:
                for t in tried or [])
 
 
-def _needs_count(name: str, unique: bool = False) -> bool:
+def _needs_count(name: str, unique: bool = False, template_meta=None) -> bool:
     """Stack-count reading only for stackables: uniques, uncut gems
     and tablets don't stack and carry no count number — running
     digit/OCR count passes on them only wastes seconds (reward
@@ -3653,7 +3654,8 @@ def _needs_count(name: str, unique: bool = False) -> bool:
     # Regular precursor tablets stack (Abyss Tablet x10 in
     # Pierre's inventory, image-6ff3cd49); unique tablets don't.
     return not (unique or name.startswith("Uncut ")
-                or name in _UNIQUE_TABLETS)
+                or name in _UNIQUE_TABLETS
+                or LINEAGE in _name_categories(template_meta).get(name, ()))
 
 
 def _scan_cells(cell_imgs, names, matrix, price_lookup,
@@ -4388,7 +4390,7 @@ def _scan_cells(cell_imgs, names, matrix, price_lookup,
     unmatched = max(0, occupied_count - len(matched))
     countable = [k for k, (_cell, hit, _r) in enumerate(matched)
                  if _needs_count(hit[0],
-                                 matched_idx[k] in unique_hit_idx)]
+                                 matched_idx[k] in unique_hit_idx, template_meta)]
     if ocr_counts and countable:
         if progress:
             progress(f"Reading stack counts ({len(countable)} items)…")
@@ -4638,7 +4640,7 @@ def scan_reward_window(img, names, matrix, price_lookup,
         # Only stackables get count reading (uniques/gems/tablets
         # are count 1 by definition — see _needs_count).
         countable = [s for s in matched
-                     if _needs_count(s["name"], s.get("unique"))]
+                     if _needs_count(s["name"], s.get("unique"), template_meta)]
         counts = {}
         if countable:
             cells = [img.crop((s["rect"][0], s["rect"][1],

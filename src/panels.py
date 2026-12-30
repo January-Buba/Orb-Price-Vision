@@ -267,7 +267,7 @@ def ritual_prices(img,grid,names,matrix,meta,lookup):
             continue
         occupied-=cells
         count=1
-        if not unique and not name.startswith("Omen of "):
+        if not name.startswith("Omen of ") and s._needs_count(name, unique, meta):
             l,t,w,h=rect
             count=s.read_stack_count(img.crop((l,t,l+w,t+h))) or 1
         _add(slots,rect,name,score,lookup,count,unique=unique)

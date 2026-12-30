@@ -105,7 +105,10 @@ EXCHANGE_CATEGORIES = [
     # were unlabeled and Ctrl+E showed no price without it.
     "Forgemarks",
 ]
+LINEAGE = "LineageSupportGems"
+# Stash-style overviews also include non-unique items such as tablets.
 UNIQUE_CATEGORIES = [
+    LINEAGE,
     "UniqueWeapons", "UniqueArmours", "UniqueAccessories",
     "UniqueFlasks", "UniqueJewels", "UniqueCharms",
     "UniqueSanctumRelics",
@@ -115,6 +118,66 @@ UNIQUE_CATEGORIES = [
     # collapsed to cheapest by the unique-price logic below).
     "UniqueTablets", "PrecursorTablets",
 ]
+
+
+_lineage_source = {}
+_lineage_retry = {}
+
+
+def lineage_overview(league, fetch):
+    """Adapt both overview shapes to named, individually priced gems."""
+    import lexicon
+    if time.monotonic() < _lineage_retry.get(league, 0):
+        raise TradeUnavailable("No priced lineage gems")
+    sources = [(kind, category) for category in (LINEAGE, "LineageGems", "LineageSupports")
+               for kind in ("stash", "exchange")]
+    preferred = _lineage_source.get(league)
+    if preferred:
+        sources.remove(preferred)
+        sources.insert(0, preferred)
+    for source in sources:
+        try:
+            data = fetch(*source)
+        except TradeUnavailable as exc:
+            # Only try a different category on a missing/unsupported type.
+            if not isinstance(exc.__cause__, urllib.error.HTTPError) or exc.__cause__.code not in (400, 404):
+                raise
+            continue
+        items = {i["id"]: i for i in (data.get("items") or []) if isinstance(i, dict) and i.get("id")}
+        rows = []
+        icons = {}
+        for line in data.get("lines", []):
+            info = items.get(line.get("id"), {})
+            name = info.get("name") or line.get("name")
+            if not isinstance(name, str) or not name.strip():
+                continue
+            name = lexicon.canonical(name.strip().replace("’", "'"), "GEM")
+            icon = info.get("image") or line.get("icon") or line.get("image")
+            if isinstance(icon, str) and icon:
+                icons.setdefault(icon, set()).add(name)
+            else:
+                icon = None
+            value = line.get("primaryValue", line.get("divineValue"))
+            if type(value) not in (float, int) or not 0 < value < 1e20:
+                continue
+            rows.append(dict(line, name=name, icon=icon, primaryValue=value))
+        if rows:
+            # A shared icon cannot identify one specific gem. Keep text pricing.
+            for row in rows:
+                if row["icon"] and len(icons[row["icon"]]) > 1:
+                    row["icon"] = None
+            _lineage_retry.pop(league, None)
+            _lineage_source[league] = source
+            return {"lines": rows}
+    # Avoid probing unsupported categories on every background refresh.
+    _lineage_retry[league] = time.monotonic() + 3600
+    raise TradeUnavailable("No priced lineage gems")
+
+
+def category_overview(league, fetch, kind, category):
+    if category == LINEAGE:
+        return lineage_overview(league, fetch)
+    return fetch(kind, category)
 
 
 @dataclass
@@ -304,7 +367,7 @@ class NinjaClient:
                 + [("stash", c) for c in UNIQUE_CATEGORIES])
         out: dict = {}
         with ThreadPoolExecutor(max_workers=8) as pool:
-            futures = {pool.submit(self._overview, kind, cat): (kind, cat)
+            futures = {pool.submit(category_overview, self.league, self._overview, kind, cat): (kind, cat)
                        for kind, cat in jobs}
             for fut, key in futures.items():
                 try:
