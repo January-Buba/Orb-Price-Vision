@@ -277,6 +277,52 @@ def stage_editor(parent,t,state,apply):
     win.grab_set()
 
 
+def compare_plans(state):
+    if state["unclear"] or state["unsure"] or not state["hand"]:return {}
+    return {goal:strategy.route(dict(state,goal=goal)) for goal in ("rush","farm","money")}
+
+
+def risk(t,choice):
+    notes=[]
+    if choice.get("lost"):
+        notes.append(t("Не останется места для карт ","No remaining spot for cards ")+
+                     ", ".join(f"№{n+1}" for n in choice["lost"]))
+    if choice.get("joins",0)>1:
+        notes.append(t("Соединит несколько ветвей","Connects multiple neighbours"))
+    return " · ".join(notes)
+
+
+def sync_scan(app,state,plan):
+    # Compare editable fields only. Geometry and cached planner output can vary per frame.
+    previous=getattr(app,"temple_seen",None)
+    draft=getattr(app,"temple_draft",None)
+    if state["unclear"] or state["unsure"]:return
+    app.temple_seen=state
+    fields=("board","tier","hand","exits","unclear","unsure","stages","snake_tip")
+    baseline=previous or empty()
+    if draft and any(draft.get(k)!=baseline.get(k) for k in fields):return
+    app.temple_draft=copy.deepcopy(state)
+    update=getattr(app,"update_temple",None)
+    if update:update(state,plan)
+
+
+def draw_route(c,s,result,w,h,scale):
+    if s.get("goal")!="snake" or not result["steps"]:return
+    route=[step["i"] for step in result["steps"]]
+    if route[0] in (75,77):route.insert(0,76)
+    route.extend(result.get("future",[]))
+    future=set(result.get("future",[]))
+    for a,b in zip(route,route[1:]):
+        if abs(a%9-b%9)+abs(a//9-b//9)!=1:continue
+        x,y=s["spots"][a]
+        u,v=s["spots"][b]
+        preview=b in future
+        c.create_line(x*w,y*h,u*w,v*h,fill=theme.VIOLET if preview else theme.MINT,
+                      width=max(2,round(scale*(4 if preview else 6))),
+                      dash=(6,6) if preview else (),stipple="gray50" if preview else "gray75",
+                      arrow="last",arrowshape=(7,9,4))
+
+
 def draw(app,area,s,result,view=None):
     _,x,y,w,h=area
     labels=view or app.labels
@@ -304,6 +350,14 @@ def draw(app,area,s,result,view=None):
         if result.get("future"):
             preview=" → ".join(map(cell,result["future"][:4]))
             tag(left,(33+43*(len(result["steps"])+2))*scale,app.tr("Прогноз · ","Preview · ")+preview,theme.VIOLET,"w")
+    draw_route(c,s,result,w,h,scale)
+    if result["steps"]:
+        first=result["steps"][0]
+        recommended=next((o for o in result["choices"][first["n"]] if o["i"]==first["i"]),{})
+        warning=risk(app.tr,recommended)
+        if warning:
+            for n,msg in enumerate(warning.split(" · ")):
+                tag(left,(33+43*(len(result["steps"])+4+n))*scale,msg,theme.VIOLET,"w")
     for j,step in enumerate(result["steps"],1):
         cy=(33+j*43)*scale
         card=s["hand"][step["n"]]
@@ -339,6 +393,36 @@ def page(tools):
         refresh()
     for k in GOALS:
         modes[k]=button(bar,title(t,k),lambda k=k:mode(k))
+    def compare():
+        plans=compare_plans(s)
+        if not plans:return
+        win=tk.Toplevel(c,bg=theme.BG)
+        win.title(t("Сравнение стратегий","Compare strategies"))
+        win.transient(c.winfo_toplevel())
+        win.resizable(False,False)
+        win.bind("<Escape>",lambda e:win.destroy())
+        def apply(k):
+            win.destroy()
+            mode(k)
+        label(win,t("Прогноз для текущей руки","Forecast for the current hand"),13,theme.ACCENT,True,pady=10)
+        for k,r in plans.items():
+            card=row(win,theme.PANEL,padx=12,pady=4)
+            head=row(card,padx=10,pady=5)
+            button(head,title(t,k),lambda k=k:apply(k),k==s["goal"])
+            label(head,efficiency(t,r["before"],r["after"]),10,theme.MINT,True,side="left")
+            route=" → ".join(cell(step["i"]) for step in r["steps"])
+            first=name(t,r["steps"][0]["k"])+" · " if route else ""
+            label(card,first+(route or t("Нет хода","No move")),10,theme.INK,padx=12)
+            changes=[f"{n} {b-a:+d}%" for n,a,b in zip(t(BONUSES,EN_BONUSES),r["before"]["bonus"],r["after"]["bonus"]) if a!=b]
+            label(card,"  ·  ".join(changes) or t("Бонусы без изменений","No bonus changes"),10,theme.SOFT,padx=12,pady=6).config(wraplength=540)
+        label(win,t("Нажмите на стратегию, чтобы выбрать её.","Click a strategy to select it."),10,theme.SOFT,pady=8)
+        win.update_idletasks()
+        owner=c.winfo_toplevel()
+        x=owner.winfo_rootx()+(owner.winfo_width()-win.winfo_width())//2
+        y=owner.winfo_rooty()+(owner.winfo_height()-win.winfo_height())//2
+        win.geometry(f"+{max(0,x)}+{max(0,y)}")
+        win.grab_set()
+    tools.compare_temple=button(bar,t("Сравнить","Compare"),compare)
     key=display_hotkey(app.hotkeys["hotkey_temple"])
     label(bar,key+t("  ·  Скан в игре","  ·  Scan in game"),10,theme.MINT,True,side="right")
     toolbar=row(tools.body,pady=(0,5))
@@ -520,6 +604,11 @@ def page(tools):
                 line(cell(i)+" · "+why,True)
                 text.config(state="disabled")
                 return
+        if not editing and selected is not None:
+            opts=options()
+            candidate=next((o for o in opts if o["i"]==i),opts[0] if opts else {})
+            warning=risk(t,candidate)
+            if warning:line(warning,True)
         if not s["unclear"] and not s["unsure"]:
             after=forecasts[-1]["after"] if forecasts else current["after"]
             line(efficiency(t,current["before"],after),True)
@@ -588,6 +677,7 @@ def page(tools):
         current=result or strategy.route(s)
         forecasts=temple_plans.forecast(s,current)
         s["more"]=current["more"]
+        tools.compare_temple.config(state="normal" if s["hand"] and not s["unclear"] and not s["unsure"] else "disabled")
         tools.preview_temple.config(state="normal" if next_preview(s,current) else "disabled")
         app.temple_draft=copy.deepcopy(s)
         for k,b in modes.items():highlight(b,k==s["goal"])
@@ -658,6 +748,11 @@ def page(tools):
                 details(i)
                 note.config(text=cell(i)+t(" · недоступно"," · unavailable"))
                 return
+            candidate=next(o for o in options() if o["i"]==i)
+            warning=risk(t,candidate)
+            if warning:
+                from tkinter.messagebox import askyesno
+                if not askyesno(cell(i),warning+"\n"+t("Продолжить?","Continue?"),parent=c):return
             remember()
             card=s["hand"].pop(selected)
             k=card["k"]

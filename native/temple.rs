@@ -390,6 +390,12 @@ impl Rules {
         }
         longest
     }
+    fn lost_cards(&self, v:&View, w:&View, rest:&[Card]) -> Vec<usize> {
+        rest.iter().filter(|&&a|
+            (0..81).any(|j| self.fits(v,j,a)) &&
+            !(0..81).any(|j| self.fits(w,j,a))
+        ).map(|a| a.n).collect()
+    }
     fn score(&self, v: &View, w: &View, i: usize, c: Card, rest: &[Card]) -> f64 {
         let r = &self.r[c.k];
         let rush = self.goal == "rush";
@@ -458,6 +464,14 @@ impl Rules {
                 - (i / 9) as f64 * 0.01;
         }
         let mut change = self.total(w) - self.total(v);
+        // Reward neighbouring rooms that actually upgrade, especially to tier III.
+        if matches!(self.goal.as_str(), "farm"|"money") {
+            for &(j,_) in &self.near[i] {
+                if w.inside[j] && w.kind[j]!=self.path && w.t[j]>v.t[j] {
+                    change+=if v.t[j]<3 && w.t[j]>=3 {6.} else {2.};
+                }
+            }
+        }
         if self.goal == "farm" {
             let value = |view: &View| {
                 self.bonus(view)
@@ -498,14 +512,7 @@ impl Rules {
                 + (change * 0.2).min(6.);
         }
         let spots = |x: &View| (0..81).filter(|&j| x.lit[j] && x.a.b[j] == 0).count() as f64;
-        let lost = rest
-            .iter()
-            .filter(|&&a| {
-                a.k != self.path
-                    && (0..81).any(|j| self.fits(v, j, a))
-                    && !(0..81).any(|j| self.fits(w, j, a))
-            })
-            .count();
+        let lost = self.lost_cards(v,w,rest).len();
         let took = v.lit[i]
             && r.power == 0
             && c.k != self.path
@@ -663,7 +670,10 @@ pub fn plan(s: &Value) -> Value {
                             })
                             .map(|j| json!([j, v.t[j], after.t[j], r.name(after.kind[j])]))
                             .collect();
-                        choices[c.n].push(json!({"i":i,"tier":after.t[*i],"ups":ups,"score":score,"after":r.bonus(after),"connected":after.inside[*i],"lit":after.lit[*i]}));
+                        let lost=r.lost_cards(w,after,&rest);
+                        let joins=r.near[*i].iter().filter(|&&(j,d)| w.inside[j] &&
+                            r.connected(&after.a,&after.kind,*i,j,d)).count();
+                        choices[c.n].push(json!({"lost":lost,"joins":joins,"i":i,"tier":after.t[*i],"ups":ups,"score":score,"after":r.bonus(after),"connected":after.inside[*i],"lit":after.lit[*i]}));
                     }
                 }
                 for (gain, i, after) in spots.into_iter().take(5) {

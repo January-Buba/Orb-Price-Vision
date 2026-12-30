@@ -574,12 +574,7 @@ class LiveScan:
                     if self.shown!=result:
                         self.clear()
                         _,state,plan=result
-                        previous=getattr(app,"temple_seen",None)
-                        draft=getattr(app,"temple_draft",None)
-                        app.temple_seen=state
-                        if not draft or draft==previous or (not draft["hand"] and not draft.get("stages")
-                                and not draft["unclear"] and draft["board"]==temple.empty()["board"]):
-                            app.temple_draft=state.copy()
+                        temple.sync_scan(app,state,plan)
                         self.view.table=None
                         temple.draw(app,area,state,plan,self.view)
                         self.shown=result
