@@ -63,7 +63,7 @@ def templates():
 def scan(img):
     import strategy
     k=1 if abs(img.height-1440)<=2 else img.height/1440
-    frame=img.convert("RGB")
+    frame=img if img.mode=="RGB" else img.convert("RGB")
     if k!=1:
         frame=frame.resize((round(img.width/k),1440),Image.Resampling.BILINEAR)
     troops,models=templates()

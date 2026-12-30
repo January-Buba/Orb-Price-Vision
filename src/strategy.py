@@ -28,16 +28,21 @@ def execute(op,data,pixels=b""):
     with measure(op) as status:
         msg=json.dumps(dict(data,op=op),allow_nan=False).encode()
         key=(msg,hash(pixels),len(pixels))
+        # Comparing goals alternates routes for the same board. Keep one
+        # result per supported goal, with no frame bytes in the cache.
+        slot=op
+        if op=="temple" and data.get("goal") in ("rush","farm","money","snake"):
+            slot=(op,data["goal"])
         with _lock:
-            entry=_cache.get(op)
+            entry=_cache.get(slot)
         if entry and entry[0]==key:
             status["hit"]=True
             return json.loads(entry[1])
         result=_run(op,msg,pixels)
         parsed=json.loads(result)
-        if op in ("battle","temple","scan"):
+        if op in ("battle","temple","scan","army"):
             with _lock:
-                _cache[op]=(key,result)
+                _cache[slot]=(key,result)
         return parsed
 
 
