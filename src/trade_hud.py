@@ -60,7 +60,7 @@ class TradeHUD:
         self.evidence=affix_prices.effects(item,self.observations) if self.observations else []
         self.defaults=trade.suggested(item) if item.rarity!="Unique" else set()
         if self.smart:
-            self.defaults=affix_prices.recommend(item,self.evidence) or self.defaults
+            self.defaults=affix_prices.recommend(item,self.evidence)
         self.comparing=None
         self.reviewed=None
         self.warnings={}
@@ -228,28 +228,36 @@ class TradeHUD:
                     break
                 c.delete(group)
 
+    def query_key(self):
+        minimums,maximums={},{}
+        for m in self.mods:
+            if m.key in self.selected:
+                lo,hi=self.bounds(m)
+                if lo is not None:minimums[m.key]=lo
+                if hi is not None:maximums[m.key]=hi
+        options=dict(self.options)
+        if maximums:options["maximums"]=maximums
+        try:
+            key=market_history.series(self.league,trade.search_query(self.item,minimums,self.exact,**options))
+        except ValueError:
+            key=None
+        return key
+
     def fallback(self):
         if self.batch:
             if self.cached and self.notice:self.label(self.results,self.t("Предыдущая выборка","Previous sample"),theme.SOFT,padx=6)
             return
         if self.pending:return
         t=self.t
-        key=self.history_key
-        if not key:
-            minimums,maximums={},{}
-            for m in self.mods:
-                if m.key in self.selected:
-                    lo,hi=self.bounds(m)
-                    if lo is not None:minimums[m.key]=lo
-                    if hi is not None:maximums[m.key]=hi
-            options=dict(self.options)
-            if maximums:options["maximums"]=maximums
-            try:
-                key=market_history.series(self.league,trade.search_query(self.item,minimums,self.exact,**options))
-            except ValueError:
-                key=None
+        key=self.history_key or self.query_key()
         saved=market_history.latest(key)
+        series=market_history.timeline(key,7) if saved else {}
         for unit,stamp,median,count,*extra in saved:
+            baseline=market_history.local_reference(series.get(unit,[]))
+            if baseline:
+                value,n=baseline
+                self.label(self.results,t("Офлайн · ориентир за 24 ч","Offline · 24h reference")+
+                           f" ≈ {value:.4g} {unit} · "+t("замеров ","samples ")+str(n),theme.MINT,True,padx=6)
             date=time.strftime("%d.%m %H:%M",time.localtime(stamp))
             self.label(self.results,t("История · те же фильтры","History · same filters")+f"  {date}  ·  {count}",theme.SOFT,padx=6)
             band=trade.MarketRange(median,median,median,count,0,median,median,0,*extra)
@@ -400,8 +408,10 @@ class TradeHUD:
     def sale_text(self,entry):
         (_,_,unit),band=entry
         show=lambda value:self.app.local(f"{value:.4g} {unit}")
-        return (self.t("Быстрая ","Quick ")+show(band.quick)+self.t("   ·   Обычная ","   ·   Standard ")+
-                show(band.middle)+self.t("   ·   Продавцов ","   ·   Sellers ")+str(band.used))
+        quick=self.t("Быстро ","Quick ")+show(band.quick)
+        if not band.actionable:
+            return self.t("Ориентир ","Reference ")+show(band.middle)
+        return quick+self.t("  ·  Выгодно ","  ·  Patient ")+show(band.patient)
 
     def insights(self):
         self.clear()
@@ -414,9 +424,9 @@ class TradeHUD:
         self.review()
         if self.sales:
             for entry in self.sales[:2]:
-                note(self.app.item_title(entry[0][0])+" · "+self.sale_text(entry),theme.MINT)
-            note(t("Быстрая цена — нижняя четверть выборки, обычная — медиана. Учитываем по одному лоту продавца без отмеченных заниженных цен.",
-                   "Quick uses the lower quartile, standard the median. One offer per seller, excluding flagged low prices."))
+                note(self.app.item_title(entry[0][0])+" · "+self.sale_text(entry)+f"  (n={entry[1].used})",theme.MINT)
+            note(t("Быстро — 25-й процентиль, выгодно — 75-й. Продажа по верхней цене может занять больше времени. Учитываем по одному лоту продавца без отмеченных заниженных цен.",
+                   "Quick uses the lower quartile. Patient uses the upper quartile and can take longer. One offer per seller, excluding flagged low prices."))
             if getattr(self.batch,"total",0)>len(self.batch):
                 note(t("Загружена только часть рынка. Первые лоты могут занижать оценку.",
                        "Partial market sample. First listings can skew low."),theme.VIOLET)
@@ -428,7 +438,7 @@ class TradeHUD:
                    "Sale guidance needs consistent prices from at least four sellers on the same base."))
         if self.warnings:
             note(t("⚠ Подозрительно низких цен · ","⚠ Unusually low offers · ")+str(len(self.warnings))+
-                 t(". Нажмите на лот для проверки.",". Select a listing for details."),theme.VIOLET)
+                 t(". Проверяем отдельные лоты и группы цен с большим разрывом. Низкая цена сама по себе не доказывает манипуляцию.",". Single offers and separated low clusters are checked. Low prices alone do not prove manipulation."),theme.VIOLET)
         if not self.smart:return
         note(t("Локальная история за 30 дней · выборок ","Local history over 30 days · samples ")+str(len(self.observations)),theme.ACCENT)
         if self.item.rarity=="Magic":
@@ -545,6 +555,8 @@ class TradeHUD:
         self.button(bar,t("Сайт ↗","Site ↗"),self.open_site)
         if self.item.rarity=="Rare":
             self.button(bar,t("Анализ","Analyze"),self.rare_analysis)
+        if not self.history_key and not self.pending:
+            self.history_key=self.query_key()
         if self.history_key:
             self.button(bar,t("История","History"),self.history)
         self.button(bar,t("Найти цены","Find prices"),self.start,True,side="right")
@@ -712,14 +724,14 @@ class TradeHUD:
             note(t("Учитываются загруженные объявления. Сходство не гарантирует продажу.",
                    "Based on loaded asking prices. Similarity does not guarantee a sale."))
 
-    def history(self,days=7,unit=None):
+    def history(self,days=7,unit=None,metric="median"):
         self.clear()
         t=self.t
         bar=self.row()
         self.button(bar,t("‹ Рынок","‹ Trade"),self.home)
         self.label(bar,t("История цен","Price history"),theme.ACCENT,True,side="left",padx=8)
         for n,title in [(30,t("30 д","30d")),(7,t("7 д","7d")),(1,t("24 ч","24h"))]:
-            self.button(bar,title,lambda n=n:self.history(n,unit),days==n,side="right")
+            self.button(bar,title,lambda n=n:self.history(n,unit,metric),days==n,side="right")
         now = int(time.time())
         groups = market_history.timeline(self.history_key, now=now)
         if not groups:
@@ -730,20 +742,25 @@ class TradeHUD:
         bar=self.row()
         labels={"div":t("Бож.","div"),"chaos":t("Хаос","chaos"),"ex":t("Возв.","ex")}
         for u in groups:
-            self.button(bar,labels.get(u,u),lambda u=u:self.history(days,u),u==unit)
-        points = [p for p in groups[unit] if p.stamp >= now - days * market_history.DAY]
+            self.button(bar,labels.get(u,u),lambda u=u:self.history(days,u,metric),u==unit)
+        controls=self.row()
+        for field,title in [("minimum",t("Минимум","Minimum")),("median",t("Медиана","Median")),("average",t("Средняя","Average"))]:
+            self.button(controls,title,lambda f=field:self.history(days,unit,f),metric==field)
+        def price(point):
+            return getattr(point,metric)
+        points = [p for p in groups[unit] if p.stamp >= now - days * market_history.DAY and price(p) is not None]
         if not points:
             self.label(bar,t("Нет данных за период","No samples in this period"),side="right",padx=6)
             return
         if len(points)>1:
-            change=points[-1].change(points[0])
+            change=(price(points[-1])/price(points[0])-1)*100
             self.label(bar,f"{change:+.1f}%  "+t("от первой точки","since first sample"),theme.ACCENT,True,side="right",padx=8)
         else:
             self.label(bar,t("Первая точка","First sample"),theme.SOFT,side="right",padx=8)
         px=lambda v:round(v*self.scale)
         c=tk.Canvas(self.parent,width=self.width,height=px(160),bg=theme.PANEL,highlightthickness=0)
         c.pack(fill="x")
-        values=[p.median for p in points]
+        values=[price(p) for p in points]
         low,high=min(values),max(values)
         left,right=px(76),self.width-px(16)
         def y(v):
@@ -756,7 +773,7 @@ class TradeHUD:
             stamp=now-(1-frac)*span
             c.create_text(left+(right-left)*frac,px(144),anchor=anchor,fill=theme.SOFT,
                           text=time.strftime("%H:%M" if days==1 else "%d.%m",time.localtime(stamp)))
-        coords = [(right - (now - p.stamp) / span * (right - left), y(p.median))
+        coords = [(right - (now - p.stamp) / span * (right - left), y(price(p)))
                   for p in points]
         for i in range(1, len(coords)):
             gap = points[i].stamp // 900 - points[i-1].stamp // 900 > 1
@@ -778,14 +795,14 @@ class TradeHUD:
             x,h=coords[i]
             c.delete("cursor")
             c.create_oval(x-5,h-5,x+5,h+5,outline=theme.INK,width=2,tags="cursor")
-            info.config(text=f"{date(point)}   ·   {point.median:g} {labels.get(unit, unit)}   ·   " +
+            info.config(text=f"{date(point)}   ·   {price(point):g} {labels.get(unit, unit)}   ·   " +
                         t("Учтено", "Sample size") + f" {point.count}")
             if i == 0:
                 delta.config(text=t("Первая точка периода", "First sample in period"), fg=theme.SOFT)
                 quality.config(text="")
                 return
             previous = points[i-1]
-            change = point.change(previous)
+            change = (price(point)/price(previous)-1)*100
             if change == 0:
                 movement, color = t("Без изменений", "Unchanged"), theme.SOFT
             else:
@@ -793,7 +810,7 @@ class TradeHUD:
                 percent = "<0.1" if abs(change) < .1 else f"{abs(change):.1f}"
                 movement = f"{arrow} {percent}%"
             delta.config(text=t("Было", "Previous") + f" {date(previous)}   ·   " +
-                         f"{previous.median:g} {labels.get(unit, unit)}   ·   {movement}", fg=color)
+                         f"{price(previous):g} {labels.get(unit, unit)}   ·   {movement}", fg=color)
             level = point.reliability(previous)
             levels = t(("низкая", "средняя", "высокая"), ("low", "medium", "high"))
             confidence = levels[level] if level is not None else t("нет данных", "unknown")
@@ -818,8 +835,8 @@ class TradeHUD:
         show(last)
         c.bind("<Motion>", hover)
         c.bind("<Leave>", lambda e: hover(None))
-        self.label(self.row(), t("Медиана первой страницы · пунктир — пропуски",
-                                 "First-page median · dashed lines mark gaps"), theme.SOFT, padx=6)
+        self.label(self.row(), t("Первая страница · пунктир — пропуски",
+                                 "First page · dashed lines mark gaps"), theme.SOFT, padx=6)
 
     def countdown(self,label):
         if not self.alive() or not label.winfo_exists():return
@@ -840,7 +857,7 @@ class TradeHUD:
         self.exact=bool(trade.base(self.item))
         self.selected,percent,self.overrides=trade.profile(self.item,key)
         if key=="quick" and self.smart:
-            self.selected=affix_prices.recommend(self.item,self.evidence) or set(self.defaults)
+            self.selected=affix_prices.recommend(self.item,self.evidence)
         self.percent.set(percent)
         self.invalidate()
         if self.auto:self.start()

@@ -137,3 +137,21 @@ def test_missing_category_retry_is_per_league(monkeypatch):
     assert calls == [("stash", "LineageGems")]
     monkeypatch.setitem(prices._lineage_retry, "Empty", 0)
     assert prices.lineage_overview("Empty", available)["lines"]
+
+
+def test_shifted_gem_and_ambiguous_neighbour():
+    import numpy as np
+    icon=Image.new("RGB",(54,54),scan._BG)
+    draw=ImageDraw.Draw(icon)
+    draw.ellipse((9,9,44,44),fill="turquoise")
+    draw.polygon([(9,25),(26,14),(32,44)],fill="purple")
+    cell=Image.new("RGB",icon.size,scan._BG)
+    cell.paste(icon,(3,-3))
+    vec=scan._to_vector(icon)
+    meta=[dict(category=prices.LINEAGE)]
+    hits=[None]
+    scan._recover_lineage([cell],hits,[NAME],np.stack([vec]),meta)
+    assert hits[0] and hits[0][0]==NAME
+    hits=[None]
+    scan._recover_lineage([cell],hits,[NAME,"Other"],np.stack([vec,vec]),meta*2)
+    assert hits==[None]

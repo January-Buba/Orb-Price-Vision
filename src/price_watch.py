@@ -89,7 +89,8 @@ def market_review(quotes,rates=None):
     warnings={}
     sales=[]
     if not groups:return warnings,sales
-    result=strategy.execute("review",{"groups":list(groups.values())})
+    result=strategy.execute("review",{"groups":list(groups.values()),
+                                      "known_base":[bool(k[0]) for k in groups]})
     for key,(flags,values) in zip(groups,result,strict=True):
         for i,mid,n in flags:
             warnings[i]=(round(100*(1-prices[i]/mid)),mid,key[2],n)

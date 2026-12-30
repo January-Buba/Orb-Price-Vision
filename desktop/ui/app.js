@@ -73,7 +73,7 @@ function App(){
  box('divider'),button('modules',t('Модули','Modules')),button('theme',t('Тема','Theme')),button('settings',t('Настройки','Settings')),
  button('diagnostics',t('Диагностика','Diagnostics')),button('welcome',t('Первый запуск','First steps')),
  box('spacer'),button('hotkeys',t('Горячие клавиши','Hotkeys')),button('tray',t('В трей','To tray')),
- h('button',{className:s.update?'version available':'version',onClick:()=>send('version')},s.update?t('Доступна ','Available ')+s.update:'v3.1.0   ·   Windows x64'));
+ h('button',{className:s.update?'version available':'version',onClick:()=>send('version')},s.update?t('Доступна ','Available ')+s.update:'v3.2.0   ·   Windows x64'));
  if(s.page!=='home'||s.commands)return nav;
  return box('shell',nav,
  h('main',null,box('between',h('h1',null,t('Обзор','Overview')),button('compact',t('Компактный HUD','Compact HUD'),'quiet')),

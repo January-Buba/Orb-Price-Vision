@@ -1,6 +1,6 @@
 {
   "productName": "Orb Price Vision",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "identifier": "com.orbpricevision.preview",
   "build": {
     "frontendDist": "ui"

@@ -61,7 +61,7 @@ pub fn floor(data: &Value) -> Value {
 pub fn review(data: &Value) -> Value {
     use std::collections::HashMap;
     let mut output = Vec::new();
-    for group in data["groups"].as_array().unwrap() {
+    for (group_id, group) in data["groups"].as_array().unwrap().iter().enumerate() {
         let mut minima = HashMap::<u64, f64>::new();
         let mut offers = Vec::new();
         for row in group.as_array().unwrap() {
@@ -76,8 +76,30 @@ pub fn review(data: &Value) -> Value {
         let ranks: HashMap<_,_> = sorted.iter().enumerate().map(|(i,x)| (x.0,i)).collect();
         let mut clean = HashMap::<u64, f64>::new();
         let mut warnings = Vec::new();
+        // A low cluster can hide itself from leave-one-out quartiles.
+        // Require a known base, a large break and a tight independent majority.
+        let mut cluster = None;
+        if data["known_base"][group_id] == true && sorted.len() >= 8 {
+            for cut in (3..=sorted.len()*2/5).rev() {
+                let peers = &sorted[cut..];
+                let count = peers.len();
+                let mid = (peers[(count-1)/2].1 + peers[count/2].1) / 2.0;
+                let ceiling = sorted[cut-1].1;
+                if ceiling <= peers[0].1 * 0.4 && peers[0].1 >= mid * 0.75
+                    && peers[(count-1)*3/4].1 <= mid * 1.3 {
+                    cluster = Some((ceiling, mid, count));
+                    break;
+                }
+            }
+        }
         let n = sorted.len().saturating_sub(1);
         for (index,seller,price) in offers {
+            if let Some((ceiling, mid, count)) = cluster {
+                if price <= ceiling {
+                    warnings.push(json!([index,mid,count]));
+                    continue;
+                }
+            }
             if n >= 4 {
                 let rank = ranks[&seller];
                 let peer = |i: usize| sorted[i + usize::from(i >= rank)].1;

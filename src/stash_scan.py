@@ -3663,6 +3663,37 @@ def _needs_count(name: str, unique: bool = False, template_meta=None) -> bool:
                 or LINEAGE in _name_categories(template_meta).get(name, ()))
 
 
+def _aligned_cells(cell):
+    """Correct small UI offsets without sampling neighbouring items."""
+    w,h=cell.size
+    step=max(1,round(min(w,h)*.055))
+    for dy in (-step,0,step):
+        for dx in (-step,0,step):
+            if dx or dy:
+                aligned=_require_pil().new("RGB",(w,h),_BG)
+                aligned.paste(cell,(dx,dy))
+                yield aligned
+
+
+def _recover_lineage(cells,hits,names,matrix,meta):
+    """Only rescue unambiguous, bright, shifted icons. Bound work per frame."""
+    indices=[i for i,m in enumerate(meta) if m.get("category")==LINEAGE]
+    if not indices or matrix is None:return
+    targets=[i for i,c in enumerate(cells) if hits[i] is None
+             and min(c.size)>=24 and _cell_stats(c)[1]>=.05][:24]
+    if not targets:return
+    np=_require_numpy()
+    trials=np.stack([_to_vector(v) for i in targets for v in _aligned_cells(cells[i])])
+    scores=(trials @ matrix[indices].T).reshape(len(targets),8,-1).max(axis=1)
+    for i,row in zip(targets,scores):
+        j=int(row.argmax())
+        score=float(row[j])
+        if score<.92:continue
+        name=names[indices[j]]
+        if all(name==names[k] or score-v>=.08 for k,v in zip(indices,row)):
+            hits[i]=(name,score)
+
+
 def _scan_cells(cell_imgs, names, matrix, price_lookup,
                 ocr_counts: bool = True, coarse=None, progress=None,
                 img=None, rects=None, template_meta=None,
@@ -3725,6 +3756,8 @@ def _scan_cells(cell_imgs, names, matrix, price_lookup,
         single_allowed = None
     hits = match_cells(occupied_cells, names, matrix, coarse,
                        allowed=single_allowed)
+    if template_meta and any(h is None for h in hits):
+        _recover_lineage(occupied_cells,hits,names,matrix,template_meta)
     # Forgemarks bloodvials score 0.72-0.80 even perfectly aligned
     # (dark art on navy), under the 0.75 bar -> inventory stacks
     # unlabeled (181a). Second pass restricted to Forgemarks at
@@ -4135,6 +4168,20 @@ def _scan_cells(cell_imgs, names, matrix, price_lookup,
         bests = _unique_best_batch(
             [occupied[i][0] for i in cand_idx], names, template_meta,
             (1, 1))
+        if not reward and cand_idx:
+            # Recover shifted single-slot accessories with a stricter margin.
+            retry=[j for j,b in enumerate(bests) if b and .2<=b[1]<UNIQUE_MATCH_THRESHOLD
+                   and min(occupied[cand_idx[j]][0].size)>=24][:12]
+            if retry:
+                shifted=_unique_best_batch([v for j in retry for v in
+                    _aligned_cells(occupied[cand_idx[j]][0])],names,template_meta,(1,1))
+                for pos,j in enumerate(retry):
+                    candidates=[b for b in shifted[pos*8:pos*8+8] if b]
+                    if not candidates:continue
+                    winner=max(candidates,key=lambda b:b[1])
+                    if winner[1]>=.70 and winner[1]-winner[2]>=.16 and all(
+                            b[0]==winner[0] or winner[1]-b[1]>=.12 for b in candidates+[bests[j]]):
+                        bests[j]=winner
         if reward and cand_idx:
             # 1x1 alignment search (reward only): charm/jewel art
             # can sit ~16px above its cell origin (Beira's Anguish

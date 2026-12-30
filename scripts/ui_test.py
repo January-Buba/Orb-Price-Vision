@@ -297,6 +297,19 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     tablet.retry_at=1
     tablet.countdown(tablet.summary)
     assert "повторить" in tablet.summary.cget("text")
+    import market_history,trade_search,time
+    for offset in (1800,900,0):
+        band=trade_search.MarketRange(5,10,20,8,2,7,14,0,5,12)
+        market_history.record(tablet.history_key,[("chaos",band)],now=int(time.time())-offset)
+    tablet.home()
+    app.root.update()
+    assert any("ориентир за 24" in str(w.cget("text")) for w in tablet.results.winfo_children() if "text" in w.keys())
+    for metric in ("minimum","median","average"):
+        tablet.history(1,"chaos",metric)
+        app.root.update()
+    tablet.home()
+    tablet.insights()
+    app.root.update()
     assert lookup.call_count==2
     app.hide()
 app.game_active=lambda:False

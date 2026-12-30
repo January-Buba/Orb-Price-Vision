@@ -162,13 +162,21 @@ def recommend(item,evidence):
     """Choose a compact set of meaningful filters, letting observed premiums rank first."""
     if item.rarity not in ("Rare","Magic") or item.unidentified:return set()
     mods=stats(item)
-    good=[e.mod.key for e in evidence if e.ratio>=1.15 and e.mod.key in mods]
-    keys=sorted(mods,key=lambda k:trade.priority(item,mods[k]),reverse=True)
-    chosen=list(dict.fromkeys(good+keys))[:3]
-    if not good and trade.combined_resists(item,trade.filters_for(item)):
-        combined="pseudo.pseudo_total_resistance"
-        chosen=[k for k in chosen if k.partition("stat_")[2] not in trade.ELEMENTS.keys()|{"2923486259"}]
-        chosen=chosen[:2]+[combined]
+    # Reserve one slot per independent signal. Avoid double-counting DPS
+    # or requiring specific elements when the combined roll is enough.
+    premiums={e.mod.key:e.ratio for e in evidence if e.mod.key in mods}
+    resist=trade.ELEMENTS.keys() | {"2923486259"}
+    combine=trade.combined_resists(item,trade.filters_for(item))
+    ranked={}
+    for m in trade.comparable_rolls(item,mods,len(mods)):
+        key=m.key
+        ratio=premiums.get(key,1)
+        if ratio < .85:continue
+        if combine and key.partition("stat_")[2] in resist:
+            key="pseudo.pseudo_total_resistance"
+        score=(ratio>=1.15,ratio if ratio>=1.15 else 1,trade.priority(item,m))
+        ranked[key]=max(score,ranked.get(key,score))
+    chosen=sorted(ranked,key=ranked.get,reverse=True)[:3]
     return set(chosen)
 
 
