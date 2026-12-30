@@ -17,7 +17,7 @@ fn snapshot() -> Result<serde_json::Value, String> {
 fn action(name: String) -> Result<(), String> {
     static SEQ: Mutex<u64> = Mutex::new(0);
     match name.as_str() {
-        "army" | "temple" | "market" | "home" | "refresh" | "settings" | "diagnostics" | "maps"
+        "army" | "temple" | "market" | "home" | "connect" | "refresh" | "settings" | "diagnostics" | "maps"
         | "modules" | "labels" | "theme" | "welcome" | "appraisal" | "deals" | "hotkeys"
         | "pause" | "clipboard" | "trade" | "exchange" | "compact" | "expand" | "tray"
         | "commands" | "version" | "panels" | "nextmap" => {

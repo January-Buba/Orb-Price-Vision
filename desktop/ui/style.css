@@ -29,3 +29,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--violet);outline
 .mini{border-radius:0}.mini .orb{padding:5px}
 @media(max-height:730px){.statusline{margin:4px 0 10px}.panel,.tool,.stat{padding:10px 12px}.stats,.tools{margin:8px 0}.brand{padding-bottom:8px}}
 @media(max-width:850px){.tools,.statusline,.orbs{flex-wrap:wrap}.tool{min-width:185px}}
+
+.price-actions,.price-buttons{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.price-buttons{margin-left:auto;justify-content:flex-end}
+.price-buttons button{padding-inline:12px}
+.age.feedback{color:var(--mint);font-weight:600}

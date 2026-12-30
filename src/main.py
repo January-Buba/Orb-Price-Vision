@@ -243,7 +243,10 @@ class Vision(Dashboard,Overlay):
             self.watch.hide()
 
     def connect(self):
-        self.configure_app({**self.cfg,"network":True})
+        if self.ninja.enabled:
+            self.refresh_prices(reconnect=True)
+        else:
+            self.configure_app({**self.cfg,"network":True})
 
     def configure_app(self,data):
         if self._busy or self._scanning or self._stash_scanning:
@@ -662,7 +665,7 @@ if __name__=="__main__":
                     import preview_desktop
                     try:
                         app.preview=preview_desktop.Preview(app)
-                        app.win.title("Orb Price Vision   ·   3.2.0")
+                        app.win.title("Orb Price Vision   ·   3.3.0")
                     except OSError:
                         logging.exception("Cannot launch desktop")
                         app.restore()

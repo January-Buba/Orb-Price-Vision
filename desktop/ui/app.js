@@ -21,6 +21,7 @@ const paths={
   army:'M4 3l4 1 12 13-3 3L4 7z M14 19l5-5 M4 20l5-5 M4 14l6 6 M14 8l4-4 3-1-1 4-4 4',
   temple:'M2 9l10-6 10 6z M5 12v6 M12 12v6 M19 12v6 M3 21h18',
   compact:'M3 3h18v18H3z M11 12h7v6h-7z',
+  connect:'M9 15l6-6 M8 10l-3 3a4 4 0 0 0 6 6l3-3 M16 14l3-3a4 4 0 0 0-6-6l-3 3',
   refresh:'M20 6v6h-6 M20 12a8 8 0 1 0-2 6',
   home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'
 };
@@ -73,17 +74,18 @@ function App(){
  box('divider'),button('modules',t('Модули','Modules')),button('theme',t('Тема','Theme')),button('settings',t('Настройки','Settings')),
  button('diagnostics',t('Диагностика','Diagnostics')),button('welcome',t('Первый запуск','First steps')),
  box('spacer'),button('hotkeys',t('Горячие клавиши','Hotkeys')),button('tray',t('В трей','To tray')),
- h('button',{className:s.update?'version available':'version',onClick:()=>send('version')},s.update?t('Доступна ','Available ')+s.update:'v3.2.0   ·   Windows x64'));
+ h('button',{className:s.update?'version available':'version',onClick:()=>send('version')},s.update?t('Доступна ','Available ')+s.update:'v3.3.0   ·   Windows x64'));
  if(s.page!=='home'||s.commands)return nav;
  return box('shell',nav,
  h('main',null,box('between',h('h1',null,t('Обзор','Overview')),button('compact',t('Компактный HUD','Compact HUD'),'quiet')),
  box('sub statusline',h('span',{className:s.game?'connected':''},s.game?t('●  Игра найдена','●  Game found'):t('○  Игра не найдена','○  Game not found')),h('span',null,s.league),h('span',null,s.items.toLocaleString(s.lang),t(' предметов',' items'))),
  s.update&&later!==s.update&&h('section',{role:'status',className:'release'},icon('refresh'),h('strong',null,t('Новая версия ','New release ')+s.update),h('button',{onClick:()=>send('version')},t('Открыть GitHub','Open GitHub')),h('button',{onClick:()=>defer(s.update)},t('Позже','Later'))),
  error&&box('warning',t('Связь с приложением потеряна','Connection lost')),
- box('panel',box('between',h('h2',null,t('Курс обмена','Exchange rates')),box('age','poe.ninja   ·   ',s.busy?t('Обновление…','Refreshing…'):s.age)),
+ box('panel',box('between',h('h2',null,t('Курс обмена','Exchange rates')),h('span',{className:'age'+(s.notice?' feedback':''),role:'status'},'poe.ninja   ·   ',s.busy?t('Обновление…','Refreshing…'):s.notice||s.age)),
  box('orbs',...orbs),
- box('between',h('label',null,h('input',{value:qty,inputMode:'decimal',maxLength:10,onChange:e=>{if(/^\d*[.,]?\d*$/.test(e.target.value))type(e.target.value)}}),names[unit]),
- button('refresh',t('Обновить цены','Refresh prices'),'primary',null,s.busy||!s.online))),
+ box('between price-actions',h('label',null,h('input',{value:qty,inputMode:'decimal',maxLength:10,onChange:e=>{if(/^\d*[.,]?\d*$/.test(e.target.value))type(e.target.value)}}),names[unit]),
+ box('price-buttons',button('connect',t('Подключиться к poe.ninja','Connect to poe.ninja'),'quiet',null,s.busy),
+ button('refresh',t('Обновить цены','Refresh prices'),'primary',null,s.busy||!s.online)))),
  box('quick',button('clipboard',t('Предмет из буфера','Price clipboard')),button('exchange',t('Обмен','Exchange')),button('trade',t('Торговля','Trade')),button('panels',t('Окна и HUD','Windows & HUD'))),
  box('stats',box('stat',box('',h('small',null,t('Сессия','Session')),h('strong',null,s.session[0])),button('pause',s.paused?t('Продолжить','Resume'):t('Пауза','Pause'),'',null,!s.running)),box('stat',box('',h('small',null,t('Карта','Map')),h('strong',null,s.session[1])),button('nextmap',t('Следующая','Next map'),'',null,!s.game))),
  box('between sectionTitle',h('h2',null,t('Игровые панели','Game panels')),button('modules',t('Автоопределение','Auto-detect'),'quiet')),

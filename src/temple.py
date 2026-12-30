@@ -8,10 +8,10 @@ import theme
 from overlay import display_hotkey
 
 NAMES={
-"path":"Дорога","architect":"Архитектор","key":"Ключница","atziri":"Атзири",
-"garrison":"Гарнизон","commander":"Командир","armoury":"Арсенал","smithy":"Кузница",
-"golem":"Мастерская големов","generator":"Генератор","thaumaturge":"Тауматург",
-"alchemy":"Лаборатория алхимика","corruption":"Зал осквернения","sacrificial":"Жертвенный зал",
+"path":"Коридор","architect":"Архитектор","key":"Ключница","atziri":"Атзири",
+"garrison":"Караульная","commander":"Командир","armoury":"Арсенал","smithy":"Кузница",
+"golem":"Мастерская големов","generator":"Генератор","thaumaturge":"Лаборатория волшебства",
+"alchemy":"Обитель душ","corruption":"Зал осквернения","sacrificial":"Алтарь жертвоприношения",
 "spymaster":"Начальник шпионов","synthflesh":"Лаборатория плоти","surgeon":"Хирург",
 "vault":"Сокровищница","legion":"Казармы легиона","transcendent":"Казармы вознесённых",
 "currency":"Хранилище валюты","gem":"Хранилище камней","augment":"Хранилище улучшений",
@@ -61,7 +61,10 @@ def configure(app,s):
 
 def objective(t,s,r):
     goal=s.get("goal","rush")
-    if goal=="snake":return t("Змейка · старт D9 или F9","Snake · start at D9 or F9")
+    if goal=="snake":
+        if r["steps"] and r["steps"][0]["i"] not in (75,77):
+            return t("Змейка · продолжить с ","Snake · continue at ")+cell(r["steps"][0]["i"])
+        return t("Змейка · старт D9 или F9","Snake · start at D9 or F9")
     if goal=="farm":return t("Улучшения комнат и бонусы Храма","Room upgrades and Temple bonuses")
     if goal=="money":
         n=len(s.get("prices",{}))
@@ -286,6 +289,8 @@ def compare_plans(state):
 
 def risk(t,choice):
     notes=[]
+    if choice.get("dead_end"):
+        notes.append(t("Тупик · нет места для продолжения","Dead end · no space to extend"))
     if choice.get("lost"):
         notes.append(t("Не останется места для карт ","No remaining spot for cards ")+
                      ", ".join(f"№{n+1}" for n in choice["lost"]))
@@ -315,8 +320,19 @@ def sync_scan(app,state,plan):
     if update:update(state,plan)
 
 
+def draw_trail(canvas,step,points,scale):
+    for a,b in zip(step.get("trail",()),step.get("trail",())[1:]):
+        if abs(a%9-b%9)+abs(a//9-b//9)!=1:continue
+        canvas.create_line(*points[a],*points[b],fill=theme.MINT,width=max(2,round(3*scale)),
+                           dash=(5,4),tags="route330")
+
+
 def draw_route(c,s,result,w,h,scale):
-    if s.get("goal")!="snake" or not result["steps"]:return
+    if result.get("goal")!=s.get("goal","rush"):return
+    if not result["steps"] or s.get("unclear") or s.get("unsure"):return
+    if s.get("goal")!="snake":
+        draw_trail(c,result["steps"][0],[(x*w,y*h) for x,y in s["spots"]],scale)
+        return
     route=[step["i"] for step in result["steps"]]
     if route[0] in (75,77):route.insert(0,76)
     route.extend(result.get("future",[]))
@@ -360,7 +376,7 @@ def draw(app,area,s,result,view=None):
     if result["steps"]:
         first=result["steps"][0]
         recommended=next((o for o in result["choices"][first["n"]] if o["i"]==first["i"]),{})
-        warning=risk(app.tr,recommended)
+        warning=risk(app.tr,{**recommended,**first})
         if warning:
             for n,msg in enumerate(warning.split(" · ")):
                 tag(left,(33+43*(len(result["steps"])+4+n))*scale,msg,theme.VIOLET,"w")
@@ -498,6 +514,15 @@ def page(tools):
     button(actions,t("+ Карта","+ Card"),lambda:add())
     hand=tk.Canvas(controls,width=312,height=64,bg=theme.SIDE,highlightthickness=0)
     hand.pack(fill="x",pady=4)
+    timeline=tools.temple_timeline=ttk.Combobox(controls,state="readonly",width=34)
+    timeline.pack(fill="x",pady=3)
+    def cursor():
+        return max(0,timeline.current())
+    def change_step(event):
+        tools.preview_temple.config(state="disabled" if cursor() or not next_preview(s,current) else "normal")
+        paint()
+        details()
+    timeline.bind("<<ComboboxSelected>>",change_step)
     caption=label(controls,"",11,theme.MINT,True,pady=3)
     caption.config(wraplength=310)
     text=tk.Text(controls,width=36,height=6,bg=theme.PANEL,fg=theme.INK,wrap="word",relief="flat",
@@ -519,8 +544,9 @@ def page(tools):
         w,h=c.winfo_width(),c.winfo_height()
         d=max(1,min(w/20,h/20))
         radius=d*.96
-        places={o["i"]:j for j,o in enumerate(options())}
-        planned={a["i"]:(j,a) for j,a in enumerate(current["steps"],1)}
+        stop=cursor()
+        places={} if stop else {o["i"]:j for j,o in enumerate(options())}
+        planned={a["i"]:(j,a) for j,a in enumerate(current["steps"][:stop or None],1)}
         for i in range(81):
             a,b=i%9-4,i//9-4
             centers[i]=(w/2+(a-b)*d,h/2+(a+b)*d)
@@ -529,11 +555,11 @@ def page(tools):
             rank=places.get(i)
             best=rank==0
             border=theme.MINT if best else theme.ACCENT if rank is not None or k else theme.SELECT
-            blocked=not editing and selected is not None and rank is None and not k
+            blocked=not stop and not editing and selected is not None and rank is None and not k
             if blocked:border="#494359"
             c.create_polygon(x-radius,y,x,y-radius,x+radius,y,x,y+radius,outline=border,
                 fill=theme.SELECT if k or best else "#211f2d" if blocked else theme.BG,width=2 if best else 1,dash=(3,2) if rank is not None and not best else ())
-        if forecasts and not editing:
+        if not stop and forecasts and not editing:
             start=current["steps"][-1]["i"]
             for j,stage in enumerate(forecasts):
                 route=[start]+[step["i"] for step in stage["steps"]]
@@ -543,7 +569,7 @@ def page(tools):
                 start=route[-1]
                 x,y=centers[start]
                 c.create_text(x,y,text=str(j+2),fill=color,font=("Segoe UI",10,"bold"),tags="stage")
-        elif current.get("future") and not editing and not s["unclear"] and not s["unsure"]:
+        elif not stop and current.get("future") and not editing and not s["unclear"] and not s["unsure"]:
             route=[current["steps"][-1]["i"],*current["future"]]
             c.create_line(*(v for i in route for v in centers[i]),fill=theme.VIOLET,width=2,dash=(4,4))
         # Extend each road slightly past the shared edge to avoid hairline seams.
@@ -588,6 +614,11 @@ def page(tools):
         symbol(c,x+d,y-d,"atziri",max(10,int(1.65*d)))
         x,y=centers[76]
         c.create_polygon(x-d*.8,y+d*.8,x-d*.83,y+d*1.22,x-d*1.22,y+d*.83,fill=theme.MINT,outline="")
+        if stop:
+            target=current["steps"][stop-1]
+            draw_trail(c,target,centers,d/22)
+            x,y=centers[target["i"]]
+            c.create_oval(x-d*.8,y-d*.8,x+d*.8,y+d*.8,outline=theme.MINT,width=2,tags="focus330")
         for j in range(6):
             x=26+j*52
             hand.create_rectangle(x-24,6,x+24,57,fill=theme.SELECT if j==selected else theme.PANEL,
@@ -604,6 +635,21 @@ def page(tools):
         text.delete("1.0","end")
         def line(value,accent=False):
             text.insert("end",value+"\n","accent" if accent else "")
+        if cursor():
+            step=current["steps"][cursor()-1]
+            line(reason(t,step,s["goal"]),True)
+            warning=risk(t,step)
+            if warning:line(warning,True)
+            if step.get("trail"):
+                line(" → ".join(map(cell,step["trail"])))
+            else:line(t("Пока нет связи со входом","Not connected to entrance yet"))
+            for j,old,new in step["ups"]:
+                line(f"{cell(j)}   {TIERS[old]} → {TIERS[new]}")
+            for title_,old,new in zip(t(BONUSES,EN_BONUSES),step["before"],step["after"]):
+                if old!=new:line(f"{title_}   {old}% → {new}%")
+            line(t("Просмотр · для правок выберите весь план","Preview · choose full plan to edit"))
+            text.config(state="disabled")
+            return
         if i is not None and not editing and selected is not None:
             why=restriction(t,s,current,selected,i)
             if why:
@@ -668,6 +714,10 @@ def page(tools):
     def select(n,mode=False):
         nonlocal editing,selected
         editing=mode
+        timeline["values"]=[t("Весь план","Full plan")]+([] if editing or s["unclear"] or s["unsure"] else [
+            f'{j} · {cell(a["i"])} · {name(t,a["k"])} · №{a["n"]+1}' for j,a in enumerate(current["steps"],1)])
+        timeline.current(0)
+        tools.preview_temple.config(state="normal" if next_preview(s,current) else "disabled")
         selected=n if n is not None and n<len(s["hand"]) else None
         highlight(edit,editing)
         highlight(use,not editing)
@@ -732,6 +782,7 @@ def page(tools):
         editing=False
         refresh()
     def hand_click(e):
+        if cursor():return
         n=e.x//52
         if 0<=n<len(s["hand"]):
             if e.num==3:
@@ -746,6 +797,7 @@ def page(tools):
         x,y=centers[i]
         if abs(e.x-x)+abs(e.y-y)<=min(c.winfo_width(),c.winfo_height())/20:return i
     def click(e):
+        if cursor():return
         i=locate(e)
         if i is None or i==76:return
         if not editing:
@@ -783,6 +835,7 @@ def page(tools):
         s["lit"]=[]
         refresh()
     def hover(e):
+        if cursor():return
         i=locate(e)
         if i is not None:
             k=current["kind"][i]

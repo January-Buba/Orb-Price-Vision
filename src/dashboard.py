@@ -512,6 +512,7 @@ class Dashboard:
     def refresh_home(self):
         n=self.ninja
         age=self.tr("Проверка цен…","Checking prices…") if n.enabled and n._refreshing else self.local(n.age_text())
+        age=self.price_feedback() or age
         if age!=self.last_age:
             self.age_label.config(text="poe.ninja   ·   "+age)
             self.last_age=age
@@ -604,10 +605,9 @@ class Dashboard:
                 card.bind(key,lambda e,i=i:select(i))
             self.exchange_cards.append((card,icon,amount,caption))
         actions = row(banner,padx=16,pady=(0,14))
-        if not n.enabled:
-            button(actions,t("Подключить poe.ninja","Connect poe.ninja"),self.connect,True)
-        else:
-            button(actions,t("Обновить цены","Refresh prices"),self.refresh_prices,True)
+        button(actions,t("Подключиться к poe.ninja","Connect to poe.ninja"),self.connect)
+        button(actions,t("Обновить цены","Refresh prices"),self.refresh_prices,True).config(
+            state="normal" if n.enabled else "disabled")
         button(actions,t("Предмет из буфера","Price clipboard"),self.clip_action)
         button(actions,t("Обмен","Exchange"),self.exchange_panel)
         button(actions,t("Торговля  ↗","Trade  ↗"),self._open_trade)
@@ -1393,7 +1393,7 @@ class Dashboard:
         icons=str(len(manifest.get("items",{})))
         if manifest.get("missing"):
             icons+=t("   •   загружены не все, повтор через час","   •   incomplete, retrying within an hour")
-        for title,text in [("Orb Price Vision","3.2.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
+        for title,text in [("Orb Price Vision","3.3.0   /   Windows x64"),(t("Распознавание Windows","Windows OCR"),ocr),("poe.ninja",self.local(self.ninja.status+"   /   "+self.ninja.age_text())),
                            (t("Предметы","Items"),len(self.ninja._cache.by_name) if self.ninja._cache else 0),
                            (t("Значки","Icons"),icons),
                            (t("Горячие клавиши","Hotkeys"),f"{len(self._hotkey_handles)} / {sum(bool(v) for v in self.hotkeys.values())}")]:

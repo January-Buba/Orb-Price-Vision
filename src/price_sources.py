@@ -311,7 +311,7 @@ class NinjaClient:
     def age_text(self) -> str:
         return price_age_text(self.fetched_at)
 
-    def refresh(self) -> tuple[NinjaPrices, bool]:
+    def refresh(self, *, reconnect=False) -> tuple[NinjaPrices, bool]:
         """Manual refresh (hotkey). Returns (prices, did_fetch).
         Guarded to once per MIN_MANUAL_REFRESH_SECONDS so mashing
         the key can't hammer poe.ninja; ETags make the fetch cheap
@@ -323,6 +323,12 @@ class NinjaClient:
                 raise TradeUnavailable("Retry after 30 s")
             return self._cache, False
         self._last_manual_refresh = now
+        if reconnect:
+            with self._lock:
+                if not self.enabled or self.stop.is_set() or now<max(self._backoff_until,retry_until):
+                    raise TradeUnavailable("Paused")
+                self._etags.clear()
+                return self._prices_locked(), True
         return self.prices(force=True), True
 
     def _overview(self, kind: str, category: str) -> dict:

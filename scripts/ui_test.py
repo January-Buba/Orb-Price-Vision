@@ -401,6 +401,15 @@ with patch.object(live_scan,"game_rect",return_value=area),patch.object(army_fie
         assert app.tools.temple_canvas.find_withtag("suggestion")
         assert app.tools.temple_canvas.find_withtag("built_road")
         assert str(app.tools.preview_temple["state"])=="normal"
+        timeline=app.tools.temple_timeline
+        timeline.current(1)
+        timeline.event_generate("<<ComboboxSelected>>")
+        app.root.update()
+        assert app.tools.temple_canvas.find_withtag("route330")
+        assert len(app.temple_draft["hand"])==1
+        timeline.current(0)
+        timeline.event_generate("<<ComboboxSelected>>")
+        app.root.update()
         app.tools.preview_temple.invoke()
         assert len(app.temple_draft["hand"])==0 and len(app.temple_seen["hand"])==1
         app.tools.clear_temple.invoke()

@@ -364,6 +364,32 @@ impl Rules {
             .sum()
     }
     // Future cards are unknown. Trace available space, never invent a legal hand.
+    // Only draw edges that exist after this move, never a line between
+    // unrelated consecutive cards. Unconnected free rooms have no route.
+    fn trail(&self, v: &View, target: usize) -> Vec<usize> {
+        if !v.inside[target] {return vec![];}
+        let mut parent=[81usize;81];
+        parent[START]=START;
+        let mut queue=VecDeque::from([START]);
+        while let Some(i)=queue.pop_front() {
+            if i==target {break;}
+            for &(j,d) in &self.near[i] {
+                if parent[j]==81 && self.connected(&v.a,&v.kind,i,j,d) {
+                    parent[j]=i;
+                    queue.push_back(j);
+                }
+            }
+        }
+        let mut path=vec![target];
+        let mut i=target;
+        while i!=START {
+            i=parent[i];
+            if i==81 {return vec![];}
+            path.push(i);
+        }
+        path.reverse();
+        path
+    }
     fn runway(&self, v:&View, tip:usize) -> Vec<usize> {
         let mut beam=vec![(0usize,tip,Vec::new())];
         let mut longest=vec![];
@@ -418,6 +444,7 @@ impl Rules {
                 depth+=1;
             }
             if depth==0 && (tip!=START || links(START).len()>1) {return -80.;}
+            // Avoid backing the tip into a pocket when another lane is open.
             let space=self.near[i].iter().filter(|&&(j,_)|w.a.b[j]==0 &&
                 self.near[j].iter().all(|&(x,_)|x==i || w.a.b[x]==0)).count();
             // Alternating runs, one empty row between lanes. If the preferred
@@ -431,7 +458,7 @@ impl Rules {
             let follows=if row%2==1 || parent%9==turn {
                 i+9==parent
             } else if west {i+1==parent} else {i==parent+1};
-            return 25.+depth as f64*3.+if space==0 {-18.} else {5.}
+            return 25.+depth as f64*3.+if space==0 {-38.} else {5. + space.min(2) as f64}
                 +if follows {9.} else {0.}
                 +if c.k==self.path {0.} else {4.}
                 +(self.total(w)-self.total(v)).clamp(0.,3.);
@@ -693,7 +720,7 @@ pub fn plan(s: &Value) -> Value {
         let mut seen = HashSet::new();
         beams = next
             .into_iter()
-            .filter(|x| seen.insert((x.1.a.b, x.1.a.ex)))
+            .filter(|x| seen.insert((x.1.a.b, x.1.a.ex, if r.goal=="snake" {x.3.last().map(|p|p.1)} else {None})))
             .take(40)
             .collect();
         if beams.is_empty() {
@@ -703,7 +730,8 @@ pub fn plan(s: &Value) -> Value {
             let mut highest=f64::NEG_INFINITY;
             for (score,view,_,line) in &beams {
                 let route=r.runway(view,line.last().unwrap().1);
-                let total=score+4.*route.len() as f64;
+                let total=score+4.*route.len() as f64
+                    - if route.is_empty() {20.} else {0.};
                 if total>highest {
                     highest=total;
                     future=route;
@@ -763,8 +791,18 @@ pub fn plan(s: &Value) -> Value {
             json!({"what":what, "cell":target, "before":w.gap[target], "after":z.gap[target],
                    "connected":z.inside[target]})
         }).collect();
-        steps.push(json!({"progress":progress,"k":r.name(c.k),"n":c.n,"i":i,"tier":z.t[i],"ups":ups,"before":r.bonus(&w),"after":r.bonus(&z)}));
+        let rest:Vec<Card>=hand.iter().copied().filter(|x| x.n!=c.n &&
+            !steps.iter().any(|step:&Value|step["n"]==x.n)).collect();
+        let lost=r.lost_cards(&w,&z,&rest);
+        let joins=r.near[i].iter().filter(|&&(j,d)|w.inside[j] &&
+            r.connected(&z.a,&z.kind,i,j,d)).count();
+        let target=if r.goal=="rush" {
+            r.aims(&z).into_iter().find(|&(j,_)|z.inside[j] && !w.inside[j]).map_or(i,|a|a.0)
+        } else {i};
+        let dead_end=r.goal=="snake" && r.runway(&z,i).is_empty();
+        steps.push(json!({"trail":r.trail(&z,target),"lost":lost,"joins":joins,"dead_end":dead_end,
+            "progress":progress,"k":r.name(c.k),"n":c.n,"i":i,"tier":z.t[i],"ups":ups,"before":r.bonus(&w),"after":r.bonus(&z)}));
         w = z
     }
-    json!({"blocked":blocked,"before":r.metrics(&v),"after":r.metrics(&w),"future":future,"choices":choices,"more":board.more.to_vec(),"steps":steps,"aims":aims,"valid":valid,"tier":v.t.to_vec(),"inside":v.inside.to_vec(),"kind":v.kind.iter().map(|&k|r.name(k)).collect::<Vec<_>>(),"bonus":r.bonus(&v)})
+    json!({"goal":r.goal,"blocked":blocked,"before":r.metrics(&v),"after":r.metrics(&w),"future":future,"choices":choices,"more":board.more.to_vec(),"steps":steps,"aims":aims,"valid":valid,"tier":v.t.to_vec(),"inside":v.inside.to_vec(),"kind":v.kind.iter().map(|&k|r.name(k)).collect::<Vec<_>>(),"bonus":r.bonus(&v)})
 }

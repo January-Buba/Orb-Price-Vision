@@ -2978,33 +2978,49 @@ class Overlay:
                       actions=[("Refresh prices", self.refresh_prices)])
         threading.Thread(target=worker, daemon=True).start()
 
-    def refresh_prices(self):
-        """Ctrl+Shift+R: force poe.ninja revalidation (ETag; max
-        once/30s). Shows a small confirmation panel."""
+    def price_feedback(self):
+        client,until,text=getattr(self,"_price_notice",(None,0,""))
+        return text if client is self.ninja and time.monotonic()<until else ""
+
+    def refresh_prices(self,reconnect=False):
+        client=self.ninja
+        if not client.enabled or client._refreshing or getattr(self,"_price_request",None) is client:
+            return
+        self._price_request=client
+        t=self.tr
+        self._price_notice=(client,time.monotonic()+30,t("Подключение…","Connecting…") if reconnect else t("Обновление…","Refreshing…"))
+        def finish(message,prices,index):
+            if getattr(self,"_price_request",None) is client:
+                self._price_request=None
+            if self.ninja is not client:return
+            if prices is not None:
+                self.rates=prices.rates
+                self._name_index=index
+            self._price_notice=(client,time.monotonic()+4,message)
+            if getattr(self,"tray",None) and (self.page!=0 or not self.win.winfo_viewable()):
+                self.tray.notify("poe.ninja",message)
         def worker():
+            prices=index=None
+            message=t("Не удалось обновить цены","Price update failed")
             try:
-                ninja, did = self.ninja.refresh()
-            except TradeUnavailable as e:
-                self.show("Prices", f"Refresh failed: {e}",
-                          near_mouse=False)
-                return
-            self.rates = ninja.rates
-            self._name_index = (ninja.fetched_at,
-                                build_name_index(ninja.categories))
-            note = ("Revalidated with poe.ninja." if did else
-                    "Already revalidated <30s ago — background "
-                    "checks run every 2 min; poe.ninja data only "
-                    "changes ~hourly upstream.")
-            if self.ninja.status != "online":
-                note=self.tr("Показаны сохранённые или неполные данные","Showing saved or partial data")
-            self.show(self.tr("Цены","Prices"),
-                      f"{note}\nPrices {price_age_text(ninja.fetched_at)}"
-                      f"  •  1 div = {ninja.rates.get('chaos', 0):.1f} "
-                      f"chaos = {ninja.rates.get('exalted', 0):.0f} ex",
-                      near_mouse=False)
-            print(f"[prices] manual refresh did_fetch={did} "
-                  f"age={price_age_text(ninja.fetched_at)}")
-        threading.Thread(target=worker, daemon=True).start()
+                previous=client.fetched_at
+                prices,did=client.refresh(reconnect=reconnect)
+                index=(prices.fetched_at,build_name_index(prices.categories))
+                if client.status=="offline":
+                    message=t("Нет связи · сохранённые цены","Offline · cached prices")
+                elif not did:
+                    message=t("Недавно проверено","Checked recently")
+                elif client.status=="partial":
+                    message=t("Цены обновлены частично","Prices partially updated")
+                elif prices.fetched_at==previous:
+                    message=t("Цены не изменились","Prices unchanged")
+                else:
+                    message=t("Подключено · цены обновлены","Connected · prices updated") if reconnect else t("Цены обновлены","Prices updated")
+            except TradeUnavailable:
+                message=t("Цены временно недоступны","Prices temporarily unavailable")
+            finally:
+                self.root.after(0,finish,message,prices,index)
+        threading.Thread(target=worker,daemon=True).start()
 
     def loot_new_map(self):
         if self._busy:

@@ -25,6 +25,8 @@ def dispatch(app, action):
             app.render(PAGES[action])
     elif action in ("army","temple"):
         app.open_tool(int(action=="temple"))
+    elif action=="connect":
+        app.connect()
     elif action=="refresh":
         if app.ninja.enabled:
             app.refresh_prices()
@@ -55,7 +57,8 @@ def snapshot(app):
     current=page or ("temple" if getattr(app,"last_tool",0) else "army")
     return dict(lang=app.cfg["lang"],league=app.league_title(app.cfg["league"]),
                 rates=[1,rates.get("chaos"),rates.get("exalted")],
-                age=app.local(n.age_text()),busy=n._refreshing,online=n.enabled,
+                age=app.local(n.age_text()),busy=n._refreshing or getattr(app,"_price_request",None) is n,online=n.enabled,
+                notice=app.price_feedback(),
                 items=len(n._cache.by_name) if n._cache else 0,
                 keys=[display_hotkey(app.hotkeys.get("hotkey_"+k,"")) if modules.key_works(app.cfg,"hotkey_"+k) else "—"
                       for k in ("price_check","scan","army","temple")],
