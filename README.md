@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="screenshots/orb-of-annulment.png" width="144" alt="Сфера отмены">
+<img src="screenshots/orb-of-annulment-hd.png" width="144" alt="Сфера отмены">
 
 # Orb Price Vision
 
