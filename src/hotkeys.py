@@ -78,3 +78,47 @@ class Bindings:
                 self.dispatch(action,*args)
             elif code==23 and not self.mods and hasattr(self,"on_inventory"):
                 self.on_inventory()
+
+
+class HookLoop:
+    """Own a Windows message queue until all callbacks have returned."""
+    def __init__(self):
+        import threading
+        self.closing = threading.Event()
+        self.thread = None
+
+    def pump(self):
+        import threading
+        from ctypes import wintypes
+        user = ctypes.WinDLL("user32")
+        msg = wintypes.MSG()
+        user.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)
+        self.thread = threading.current_thread()
+        while not self.closing.is_set() and user.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            user.TranslateMessage(ctypes.byref(msg))
+            user.DispatchMessageW(ctypes.byref(msg))
+
+    def stop(self, thread):
+        self.closing.set()
+        if thread and thread.is_alive():
+            if self.thread is thread:
+                ctypes.windll.user32.PostThreadMessageW(thread.native_id, 0x0012, 0, 0)
+            thread.join(2)
+            if thread.is_alive():
+                logging.error("Input listener still running: %s", thread.name)
+                return False
+        return True
+
+
+def keyboard_loop(backend):
+    # keyboard 0.13.5 passes a null LPMSG to GetMessageW. Keep its event
+    # translation, but pump a real MSG and let the hook owner exit before Tk.
+    loop = HookLoop()
+    listener = backend._listener
+    def listen():
+        backend._os_keyboard.prepare_intercept(listener.direct_callback)
+        loop.pump()
+    if listener.listening:
+        raise RuntimeError("Keyboard listener already started")
+    listener.listen = listen
+    return loop

@@ -535,7 +535,14 @@ class Vision(Dashboard,Overlay):
             self.tray.stop()
         if hasattr(self,"_bindings"):
             self._bindings.close()
+        self.stop_input()
         self.root.destroy()
+
+    def stop_input(self):
+        mouse_ok = not self._click_watcher or self._click_watcher.stop()
+        keys_ok = not hasattr(self, "key_loop") or self.key_loop.stop(
+            getattr(keyboard._listener, "listening_thread", None))
+        return mouse_ok and keys_ok
 
     def smoke(self):
         from PIL import ImageGrab
@@ -647,8 +654,9 @@ class Vision(Dashboard,Overlay):
         self.restore()
         self.win.update()
         result["restored"]=self.win.state()
-        storage.write(storage.HOME/"smoke.json",result)
         self.exit_app()
+        result["input_stopped"]=self.stop_input()
+        storage.write(storage.HOME/"smoke.json",result)
 
 
 if __name__=="__main__":
@@ -673,7 +681,12 @@ if __name__=="__main__":
                     except OSError:
                         logging.exception("Cannot launch desktop")
                         app.restore()
-            app.run()
+            from hotkeys import keyboard_loop
+            app.key_loop=keyboard_loop(keyboard)
+            try:
+                app.run()
+            finally:
+                app.stop_input()
     except Exception:
         logging.exception("Startup")
         if not SMOKE:

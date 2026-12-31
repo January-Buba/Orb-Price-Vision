@@ -422,8 +422,10 @@ class GlobalClickWatcher:
     def start(self) -> bool:
         if sys.platform != "win32":
             return False
-        threading.Thread(target=self._run, daemon=True,
-                         name="click-watcher").start()
+        from hotkeys import HookLoop
+        self.loop = HookLoop()
+        self.thread = threading.Thread(target=self._run, daemon=True, name="click-watcher")
+        self.thread.start()
         return True
 
     def _run(self):
@@ -443,14 +445,6 @@ class GlobalClickWatcher:
                         ("flags", ctypes.c_uint32),
                         ("time", ctypes.c_uint32),
                         ("dwExtraInfo", ctypes.c_size_t)]
-
-        class MSG(ctypes.Structure):
-            _fields_ = [("hwnd", ctypes.c_void_p),
-                        ("message", ctypes.c_uint),
-                        ("wParam", ctypes.c_size_t),
-                        ("lParam", ctypes.c_ssize_t),
-                        ("time", ctypes.c_uint32),
-                        ("pt", POINT)]
 
         hookproc = ctypes.WINFUNCTYPE(
             ctypes.c_ssize_t, ctypes.c_int,
@@ -487,10 +481,14 @@ class GlobalClickWatcher:
             return
         print("[auto-hide] click watcher active "
               "(scan results hide on click)")
-        msg = MSG()
-        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            user32.TranslateMessage(ctypes.byref(msg))
-            user32.DispatchMessageW(ctypes.byref(msg))
+        try:
+            self.loop.pump()
+        finally:
+            user32.UnhookWindowsHookEx(ctypes.c_void_p(self._hook))
+            self._hook = self._proc = None
+
+    def stop(self):
+        return not hasattr(self, "loop") or self.loop.stop(self.thread)
 
 
 # --------------------------------------------------------------------------
