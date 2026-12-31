@@ -126,3 +126,23 @@ def test_rush_cycle():
     reset=strategy.route(s)
     assert [a["what"] for a in reset["aims"]]==["architect"]
     assert not reset["steps"]
+
+
+def test_rush_h2_bridge_from_live_console():
+    s=dict(temple.empty(),goal="rush")
+    for i,mask in {11:14,12:10,13:15,22:7,31:15,40:15,49:15,58:15,67:15,76:15}.items():
+        s["board"][i]="path"
+        s["exits"][str(i)]=mask
+    s["board"][16]="architect"
+    s["board"][32]="thaumaturge"
+    s["board"][41]="alchemy"
+    s["hand"]=[dict(k="path",exits=3)]+[dict(k=k) for k in
+        ("commander","garrison","spymaster","golem","sacrificial")]
+    plan=strategy.route(s)
+    assert [m["i"] for m in plan["steps"]]==[14,15]
+    assert [m["progress"][0]["after"] for m in plan["steps"]]==[1,0]
+    assert plan["steps"][-1]["trail"][-3:]==[14,15,16]
+    for goal in ("farm","money"):
+        assert not strategy.route(dict(s,goal=goal))["aims"]
+    s["hand"]=s["hand"][:1]
+    assert not strategy.route(s)["steps"]

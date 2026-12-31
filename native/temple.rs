@@ -240,13 +240,18 @@ impl Rules {
             }
             if inside[i] {
                 gap[i] = 0;
-                if b[i] == self.path {
+                // Compatible room chains can bridge to a boss without a
+                // corridor. fits() checks actual compatibility at each move.
+                if b[i] == self.path || (self.goal=="rush" && !self.r[b[i]].free) {
                     q.push_back(i)
                 }
             }
         }
         while let Some(i) = q.pop_front() {
             for &(j, _) in &self.near[i] {
+                if self.goal=="rush" && !inside[j] && b[j]!=0 && b[i]!=0 {
+                    continue;
+                }
                 let d = gap[i] + usize::from(b[j] == 0);
                 if gap[j] > d {
                     gap[j] = d;
@@ -325,6 +330,7 @@ impl Rules {
             a.sort_by_key(|x| v.gap[x.0]);
             return a;
         }
+        if self.goal!="rush" {return vec![];}
         let mut a = vec![];
         for k in ["key", "architect"] {
             if let Some(i) = v.a.b.iter().position(|&n| self.name(n) == k) {
@@ -334,7 +340,7 @@ impl Rules {
         }
         // The Architect unlocks the card, not the route to Atziri.
         // Recompute from this board on every scan and simulated placement.
-        if self.goal != "rush" || a.iter().any(|&(i,k)| k=="key" && v.inside[i]) {
+        if a.iter().any(|&(i,k)| k=="key" && v.inside[i]) {
             a.push((4, "atziri"));
         }
         a
@@ -518,6 +524,9 @@ impl Rules {
             let next = goals.iter().find(|x| v.gap[x.0] > 0).map(|x| x.0);
             let diff = |j: usize| (v.gap[j] as f64 - w.gap[j] as f64).clamp(-9., 9.);
             let step = next.map_or(0., diff);
+            if rush && next.is_some_and(|j| w.inside[j]) {
+                return 1000. + step*100. + if c.k==self.path {5.} else {0.};
+            }
             let side: f64 = if rush { 0. } else { goals
                 .iter()
                 .filter(|x| Some(x.0) != next)
@@ -707,10 +716,15 @@ pub fn plan(s: &Value) -> Value {
                         choices[c.n].push(json!({"lost":lost,"joins":joins,"i":i,"tier":after.t[*i],"ups":ups,"score":score,"after":r.bonus(after),"connected":after.inside[*i],"lit":after.lit[*i]}));
                     }
                 }
-                for (gain, i, after) in spots.into_iter().take(5) {
+                let mut accepted=0;
+                for (gain, i, after) in spots {
                     if r.goal=="snake" && gain<0. {continue;}
-                    if r.goal=="rush" && r.name(c.k)!="key" &&
-                        !r.aims(w).iter().any(|&(j,_)| !w.inside[j]) {continue;}
+                    if r.goal=="rush" && r.name(c.k)!="key" {
+                        let Some((target,_))=r.aims(w).into_iter().find(|&(j,_)| !w.inside[j]) else {continue;};
+                        if !after.inside[target] && after.gap[target]>=w.gap[target] {continue;}
+                    }
+                    if accepted==5 {break;}
+                    accepted+=1;
                     let mut path = steps.clone();
                     path.push((c, i));
                     next.push((

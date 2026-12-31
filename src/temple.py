@@ -391,6 +391,9 @@ def draw(app,area,s,result,view=None):
         tag(px*w-29*scale,py*h-24*scale,str(j),theme.MINT)
     if s.get("goal")=="snake" and not result["steps"] and not s["unclear"] and not s["unsure"]:
         tag(left,100*scale,app.tr("Нет продолжения без развилки","No extension without a fork"),theme.SOFT,"w")
+    elif s.get("goal")=="rush" and not result["steps"]:
+        if any(not a["connected"] for a in result["aims"]):
+            tag(left,83*scale,app.tr("Нет хода к цели · сохраните путь","No progress · keep the route clear"),theme.SOFT,"w")
     elif s["unclear"] or s["unsure"] or not result["steps"]:
         tag(left,338*scale,app.tr("Проверьте карты в «Инструментах»","Check cards in Tools"),theme.SOFT,"w")
 
@@ -553,7 +556,7 @@ def page(tools):
         for i,k in enumerate(current["kind"]):
             x,y=centers[i]
             rank=places.get(i)
-            best=rank==0
+            best=rank==0 and (s["goal"]!="rush" or any(a["n"]==selected and a["i"]==i for a in current["steps"][:1]))
             border=theme.MINT if best else theme.ACCENT if rank is not None or k else theme.SELECT
             blocked=not stop and not editing and selected is not None and rank is None and not k
             if blocked:border="#494359"
@@ -589,7 +592,7 @@ def page(tools):
         for i,k in enumerate(current["kind"]):
             x,y=centers[i]
             rank=places.get(i)
-            best=rank==0
+            best=rank==0 and (s["goal"]!="rush" or any(a["n"]==selected and a["i"]==i for a in current["steps"][:1]))
             if k=="path":continue
             if k:
                 symbol(c,x,y,k,max(10,int(1.43*d)),s["exits"].get(str(i),15))
@@ -687,7 +690,7 @@ def page(tools):
             elif not opts:
                 line(t("Сейчас нет допустимых клеток. Сначала сделайте предыдущие ходы.","No valid cells yet. Play earlier steps first."))
             else:
-                best=t("Допустимо","Valid") if s["goal"]=="rush" and not current["steps"] else t("Лучшее сейчас","Best now")
+                best=t("Допустимо","Valid") if s["goal"]=="rush" and not any(a["n"]==selected for a in current["steps"][:1]) else t("Лучшее сейчас","Best now")
                 line(best+"  ·  "+cell(opts[0]["i"])+
                      (t("     Ещё ","     Also ")+", ".join(cell(x["i"]) for x in opts[1:4]) if len(opts)>1 else ""),True)
                 if i is not None and choice["i"]==i:line(t("Просмотр","Preview")+"  ·  "+cell(i))
