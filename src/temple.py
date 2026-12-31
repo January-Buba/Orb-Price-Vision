@@ -9,10 +9,10 @@ from overlay import display_hotkey
 
 NAMES={
 "path":"Коридор","architect":"Архитектор","key":"Ключница","atziri":"Атзири",
-"garrison":"Караульная","commander":"Командир","armoury":"Арсенал","smithy":"Кузница",
-"golem":"Мастерская големов","generator":"Генератор","thaumaturge":"Лаборатория волшебства",
+"garrison":"Караульная","commander":"Комната командира","armoury":"Склад","smithy":"Кузница",
+"golem":"Мастерская","generator":"Генератор","thaumaturge":"Лаборатория волшебства",
 "alchemy":"Обитель душ","corruption":"Зал осквернения","sacrificial":"Алтарь жертвоприношения",
-"spymaster":"Начальник шпионов","synthflesh":"Лаборатория плоти","surgeon":"Хирург",
+"spymaster":"Начальник шпионов","synthflesh":"Лаборатория протезов","surgeon":"Хирург",
 "vault":"Сокровищница","legion":"Казармы легиона","transcendent":"Казармы вознесённых",
 "currency":"Хранилище валюты","gem":"Хранилище камней","augment":"Хранилище улучшений",
 "tablet":"Хранилище табличек","unique":"Хранилище уникальных предметов","extract":"Зал извлечения",
@@ -372,7 +372,7 @@ def draw(app,area,s,result,view=None):
         theme.hud_badge(c,px*w,py*h+32*scale,cell(i)+suffix,theme.SOFT,13,"center",scale)
     for i in s["unclear"]:
         px,py=s["spots"][i]
-        tag(px*w,py*h,cell(i)+" ?",theme.VIOLET)
+        tag(px*w,py*h+34*scale,cell(i)+" ?",theme.VIOLET)
     planned=set() if uncertain else {step["n"] for step in result["steps"]}
     unused=[(i,card) for i,card in enumerate(s["hand"]) if i not in planned]
     if unused:
@@ -396,6 +396,12 @@ def draw(app,area,s,result,view=None):
             preview=" → ".join(map(cell,result["future"][:4]))
             tag(left,(33+43*(len(result["steps"])+2))*scale,app.tr("Прогноз · ","Preview · ")+preview,theme.VIOLET,"w")
     draw_route(c,s,result,w,h,scale)
+    if s.get("goal")=="snake" and result["steps"] and result["steps"][0]["i"] in (75,77):
+        first=result["steps"][0]["i"]
+        for i in (75,77):
+            if i==first or not any(i in cells for cells in result["valid"]):continue
+            px,py=s["spots"][i]
+            tag(px*w,py*h,app.tr("Старт ","Start ")+cell(i),theme.VIOLET)
     if result["steps"]:
         first=result["steps"][0]
         recommended=next((o for o in result["choices"][first["n"]] if o["i"]==first["i"]),{})
@@ -410,8 +416,13 @@ def draw(app,area,s,result,view=None):
         tag(left+42*scale,cy,f'{j}   {cell(step["i"])}   {name(app.tr,step["k"])}   ·   №{step["n"]+1}',theme.INK,"w")
         px,py=s["spots"][step["i"]]
         size=round((86 if step["k"]=="path" else 43)*scale)
-        symbol(c,px*w,py*h,step["k"],size,card.get("exits",15))
-        tag(px*w-29*scale,py*h-24*scale,str(j),theme.MINT)
+        dx,dy=h*.043,h*.037
+        cx,cy=px*w,py*h
+        color=theme.MINT if j==1 else theme.ACCENT
+        c.create_polygon(cx,cy-dy,cx+dx,cy,cx,cy+dy,cx-dx,cy,
+                         outline=color,fill="",width=max(2,round(3*scale)),tags="placement")
+        symbol(c,cx,cy,step["k"],size,card.get("exits",15))
+        tag(cx,cy+35*scale,f'{j} · {cell(step["i"])}',color)
     if s.get("goal")=="snake" and not result["steps"] and not s["unclear"] and not s["unsure"]:
         tag(left,100*scale,app.tr("Нет продолжения без развилки","No extension without a fork"),theme.SOFT,"w")
     elif s.get("goal")=="rush" and not result["steps"]:

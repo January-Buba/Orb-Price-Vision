@@ -32,7 +32,8 @@ def test_routes_on_scanned_layout():
         if goal=="rush":
             assert plan["steps"][0]["trail"][-1]==42
         if goal=="snake":
-            assert "D9" not in temple.objective(lambda r,e:r,dict(state,goal=goal),plan)
+            assert plan["steps"][0]["i"] in (75,77)
+            assert "D9" in temple.objective(lambda r,e:r,dict(state,goal=goal),plan)
 
 
 def test_temple_uncertainty_hides_trail():

@@ -453,7 +453,9 @@ impl Rules {
                 tip=next;
                 depth+=1;
             }
-            if depth==0 && (tip!=START || links(START).len()>1) {return -80.;}
+            // A pre-existing E8 corridor is not a snake. Only the two
+            // side exits of E9 may anchor the unbranched chain.
+            if tip!=START || !SNAKE_STARTS.contains(&last) {return -80.;}
             // Avoid backing the tip into a pocket when another lane is open.
             let space=self.near[i].iter().filter(|&&(j,_)|w.a.b[j]==0 &&
                 self.near[j].iter().all(|&(x,_)|x==i || w.a.b[x]==0)).count();
@@ -654,7 +656,7 @@ pub fn plan(s: &Value) -> Value {
         .collect();
     let prior=s["snake_tip"].as_u64().filter(|&i|i<81).map(|i|i as usize);
     // Keep existing scanned/saved routes intact. Only restrict a new chain.
-    let opening=r.goal=="snake" && !r.near[START].iter().any(|&(j,_)| v.inside[j]);
+    let opening=r.goal=="snake" && !SNAKE_STARTS.iter().any(|&j| v.inside[j]);
     let mut blocked=vec![vec!["";81];6];
     for &card in &hand {
         for i in 0..81 {
@@ -697,6 +699,7 @@ pub fn plan(s: &Value) -> Value {
                         if depth==0 {
                             blocked[c.n][i]=if r.goal=="snake" && gain<0. {"branch"} else {""};
                         }
+                        if r.goal=="snake" && gain<0. {continue;}
                         spots.push((gain, i, after));
                     }
                 }

@@ -137,3 +137,19 @@ def test_snake_mirrored_start_and_continuation():
     state["board"][77]="path"
     state["hand"]=[{"k":"path"}]*5
     assert [s["i"] for s in strategy.route(state)["steps"]]==[78,79,80,71,62]
+
+
+def test_snake_ignores_existing_middle_spine_and_continues_side():
+    state=snake()
+    for i in range(13,76,9):
+        state["board"][i]="path"
+    state["hand"]=[{"k":"synthflesh"},{"k":"path","exits":12},{"k":"commander"},
+                   {"k":"alchemy"},{"k":"golem"},{"k":"armoury"}]
+    plan=strategy.route(state)
+    assert {i for cells in plan["valid"] for i in cells}=={75,77}
+    assert plan["steps"][0]["i"] in (75,77)
+    for start,next_cell in ((75,74),(77,78)):
+        current=deepcopy(state)
+        current["board"][start]="path"
+        current["hand"]=[{"k":"path"}]*3
+        assert strategy.route(current)["steps"][0]["i"]==next_cell

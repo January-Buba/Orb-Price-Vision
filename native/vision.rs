@@ -317,6 +317,21 @@ impl Frame<'_> {
                 lit.push(i);
                 continue;
             }
+            // Built rooms can be drawn smaller than cards, especially beside
+            // tier numerals. Retry only occupied-looking diamonds. Compare
+            // different IDs across scales before accepting a new winner.
+            let mut hit=hit;
+            if !hit.sure() && gold>=15 && self.floor(p,q,h)[2]>light[0] {
+                for scale in [0.96,0.90,1.04] {
+                    let mut alt=self.find(p,q,z*scale,3,z*0.026,1);
+                    if alt.score>hit.score {
+                        if alt.id!=hit.id { alt.gap=alt.gap.min(alt.score-hit.score); }
+                        hit=alt;
+                    } else if alt.id!=hit.id {
+                        hit.gap=hit.gap.min(hit.score-alt.score);
+                    }
+                }
+            }
             if hit.sure() {
                 board[i] = json!(hit.id);
                 tier[i] = self.tier(p, q, h, brightness)
