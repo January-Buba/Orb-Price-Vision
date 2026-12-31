@@ -6,7 +6,7 @@ import threading
 from queue import SimpleQueue
 import webbrowser
 
-VERSION="3.4.3"
+VERSION="3.4.4"
 REPO="January-Buba/Orb-Price-Vision"
 
 def _stable_tag(data):

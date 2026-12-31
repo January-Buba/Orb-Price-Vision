@@ -98,6 +98,7 @@ def next_preview(s,result):
     draft["more"]=list(result["more"])
     draft["more"][i]=0
     draft["lit"]=[]
+    draft.pop("selected_card",None)
     if s.get("goal")=="snake":
         draft["snake_tip"]=i
         if s.get("stages") and len(result["steps"])==1:
@@ -221,6 +222,7 @@ def symbol(c,x,y,k,size,exits=15):
 RESTRICTIONS={
     "occupied":("Клетка занята","Cell occupied"),
     "unique":("Такая комната уже есть","Room already built"),
+    "lab_access":("Нужен коридор или хирург. Выберите лабораторию для проверки подсветки.","Requires a corridor or surgeon. Select the lab to check highlighted tiles."),
     "unlit":("Нужна подсвеченная игрой клетка","Use a game-highlighted cell"),
     "isolated":("Нет соседа, соединённого со входом","No neighbour connected to the entrance"),
     "road":("Нужна соседняя дорога от входа","Requires an adjacent connected road"),
@@ -373,7 +375,15 @@ def draw(app,area,s,result,view=None):
     for i in s["unclear"]:
         px,py=s["spots"][i]
         tag(px*w,py*h+34*scale,cell(i)+" ?",theme.VIOLET)
-    planned=set() if uncertain else {step["n"] for step in result["steps"]}
+    # A highlighted first move is confirmed independently of distant unknown cells.
+    confirmed=False
+    if uncertain and not s["unsure"] and result["steps"]:
+        first=result["steps"][0]
+        confirmed=(first["i"] in s["lit"] and not s["board"][first["i"]] and
+                   (s.get("selected_card")==first["n"] or len(s["hand"])==1))
+        if confirmed:
+            result=dict(result,steps=[first],future=[])
+    planned=set() if uncertain and not confirmed else {step["n"] for step in result["steps"]}
     unused=[(i,card) for i,card in enumerate(s["hand"]) if i not in planned]
     if unused:
         top=round(h*.41)
@@ -384,31 +394,34 @@ def draw(app,area,s,result,view=None):
             symbol(c,left+13*scale,cy,card["k"],round(36*scale),card.get("exits",15))
             prefix="" if s["unsure"] else f"№{i+1}   "
             tag(left+42*scale,cy,prefix+name(app.tr,card["k"]),theme.INK,"w")
-    if uncertain:
+    if uncertain and not confirmed:
         tag(left,26*scale,app.tr("Храм · неполный скан","Temple · partial scan"),theme.VIOLET,"w")
         tag(left,76*scale,app.tr("Проверьте распознавание в Храме","Check recognition in Temple"),theme.VIOLET,"w")
         return
-    tag(left,26*scale,objective(app.tr,s,result),theme.ACCENT,"w")
-    tag(left,(33+43*(len(result["steps"])+3))*scale,efficiency(app.tr,result["before"],result["after"]),theme.MINT,"w")
-    if result["steps"]:
-        tag(left,(33+43*(len(result["steps"])+1))*scale,reason(app.tr,result["steps"][0],s.get("goal","rush")),theme.VIOLET,"w")
-        if result.get("future"):
-            preview=" → ".join(map(cell,result["future"][:4]))
-            tag(left,(33+43*(len(result["steps"])+2))*scale,app.tr("Прогноз · ","Preview · ")+preview,theme.VIOLET,"w")
-    draw_route(c,s,result,w,h,scale)
-    if s.get("goal")=="snake" and result["steps"] and result["steps"][0]["i"] in (75,77):
-        first=result["steps"][0]["i"]
-        for i in (75,77):
-            if i==first or not any(i in cells for cells in result["valid"]):continue
-            px,py=s["spots"][i]
-            tag(px*w,py*h,app.tr("Старт ","Start ")+cell(i),theme.VIOLET)
-    if result["steps"]:
-        first=result["steps"][0]
-        recommended=next((o for o in result["choices"][first["n"]] if o["i"]==first["i"]),{})
-        warning=risk(app.tr,{**recommended,**first})
-        if warning:
-            for n,msg in enumerate(warning.split(" · ")):
-                tag(left,(33+43*(len(result["steps"])+4+n))*scale,msg,theme.VIOLET,"w")
+    if confirmed:
+        tag(left,26*scale,app.tr("Неполный скан · ход по подсветке","Partial scan · highlighted move"),theme.MINT,"w")
+    else:
+        tag(left,26*scale,objective(app.tr,s,result),theme.ACCENT,"w")
+        tag(left,(33+43*(len(result["steps"])+3))*scale,efficiency(app.tr,result["before"],result["after"]),theme.MINT,"w")
+        if result["steps"]:
+            tag(left,(33+43*(len(result["steps"])+1))*scale,reason(app.tr,result["steps"][0],s.get("goal","rush")),theme.VIOLET,"w")
+            if result.get("future"):
+                preview=" → ".join(map(cell,result["future"][:4]))
+                tag(left,(33+43*(len(result["steps"])+2))*scale,app.tr("Прогноз · ","Preview · ")+preview,theme.VIOLET,"w")
+        draw_route(c,s,result,w,h,scale)
+        if s.get("goal")=="snake" and result["steps"] and result["steps"][0]["i"] in (75,77):
+            first=result["steps"][0]["i"]
+            for i in (75,77):
+                if i==first or not any(i in cells for cells in result["valid"]):continue
+                px,py=s["spots"][i]
+                tag(px*w,py*h,app.tr("Старт ","Start ")+cell(i),theme.VIOLET)
+        if result["steps"]:
+            first=result["steps"][0]
+            recommended=next((o for o in result["choices"][first["n"]] if o["i"]==first["i"]),{})
+            warning=risk(app.tr,{**recommended,**first})
+            if warning:
+                for n,msg in enumerate(warning.split(" · ")):
+                    tag(left,(33+43*(len(result["steps"])+4+n))*scale,msg,theme.VIOLET,"w")
     for j,step in enumerate(result["steps"],1):
         cy=(33+j*43)*scale
         card=s["hand"][step["n"]]
@@ -829,6 +842,8 @@ def page(tools):
             if e.num==3:
                 remember()
                 s["hand"].pop(n)
+                s.pop("selected_card",None)
+                s["lit"]=[]
                 refresh()
             else:select(n)
         elif e.num==1:add()
@@ -874,6 +889,7 @@ def page(tools):
         s["board"][i]=k
         if i in s["unclear"]:s["unclear"].remove(i)
         s["lit"]=[]
+        s.pop("selected_card",None)
         refresh()
     def hover(e):
         if cursor():return

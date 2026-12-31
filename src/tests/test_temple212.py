@@ -153,3 +153,28 @@ def test_snake_ignores_existing_middle_spine_and_continues_side():
         current["board"][start]="path"
         current["hand"]=[{"k":"path"}]*3
         assert strategy.route(current)["steps"][0]["i"]==next_cell
+
+
+def test_lab_uses_game_mask_not_adjacent_transcendent_rooms():
+    s=temple.empty()
+    s.update(goal="money",hand=[dict(k="synthflesh")])
+    for i in [13,22,31,32,40,49,58,67]:
+        s["board"][i]="path"
+    for i,k in {3:"alchemy",4:"armoury",5:"synthflesh",6:"transcendent",11:"commander",
+                12:"armoury",14:"transcendent",20:"garrison",21:"armoury",23:"golem",
+                33:"architect",34:"key",39:"golem"}.items():
+        s["board"][i]=k
+    cells={30,41,48,50,57,59,66,68,75,77}
+    assert set(strategy.route(s)["valid"][0])==cells
+    s.update(lit=sorted(cells),selected_card=0)
+    plan=strategy.route(s)
+    assert plan["steps"][0]["i"] in cells
+    assert plan["blocked"][0][15]=="unlit"
+    s["hand"].insert(0,dict(k="path"))
+    s.update(selected_card=1,lit=[50])
+    plan=strategy.route(s)
+    assert plan["steps"][0]["n"]==1 and plan["steps"][0]["i"]==50
+    assert plan["valid"][1]==[50] and len(plan["valid"][0])>1
+    assert "selected_card" not in temple.next_preview(s,plan)
+    s["lit"]=[]
+    assert not strategy.route(s)["steps"]

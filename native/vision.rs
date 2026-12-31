@@ -301,10 +301,11 @@ impl Frame<'_> {
                         for s in 34..=50 {
                             let d = s as f64 * 0.02;
                             let c = self.at(p + u * m * sx * d, q + v * (1. - m) * sy * d);
-                            g = g.max(c[1] - c[0].max(c[2]));
+                            // The game uses olive green. Cyan HUD outlines have blue > red.
+                            if c[0]>c[2] {g = g.max(c[1] - c[0]);}
                             t = t.max(c[1] - c[2])
                         }
-                        if g > 16. {
+                        if g > 8. {
                             green += 1
                         }
                         if t > brightness * 0.13 {
@@ -349,6 +350,7 @@ impl Frame<'_> {
         let mut best = 0.;
         let mut hand = vec![];
         let mut unsure = 0;
+        let mut selected=None;
         for cx in [h * 0.2624, x + (0.2624 - 16. / 18. + 0.1929) * h] {
             let mut found = vec![];
             for m in -5..=5 {
@@ -397,7 +399,22 @@ impl Frame<'_> {
                 if score > 0. && score >= best {
                     best = score;
                     hand = cards;
-                    unsure = odd
+                    unsure = odd;
+                    // Sample the gold selection rim, excluding the icon itself.
+                    let active:Vec<_>=(0..n).filter(|&j| {
+                        let cy=y+(0.4862-0.6484+0.05015*((6-n+2*j) as f64-5.))*h;
+                        let mut bright=0;
+                        for dx in -40i32..=40 {
+                            for dy in -34i32..=34 {
+                                let d=dx.abs() as f64/37.+dy.abs() as f64/32.;
+                                if !(0.83..1.15).contains(&d){continue;}
+                                let [r,g,b]=self.at(cx+dx as f64*h/720.,cy+dy as f64*h/720.);
+                                if r>162. && g>116. && r-b>62. {bright+=1;}
+                            }
+                        }
+                        bright>115
+                    }).collect();
+                    selected=if active.len()==1 && odd==0 && hand.len()==n {Some(active[0])} else {None};
                 }
             }
             if (cx - x - (0.2624 - 16. / 18. + 0.1929) * h).abs() < 2. {
@@ -405,7 +422,7 @@ impl Frame<'_> {
             }
         }
         Some(
-            json!({"board":board,"exits":exits,"spots":spots,"tier":tier,"unclear":unclear,"lit":lit,"hand":hand,"unsure":unsure}),
+            json!({"board":board,"exits":exits,"spots":spots,"selected_card":selected,"tier":tier,"unclear":unclear,"lit":lit,"hand":hand,"unsure":unsure}),
         )
     }
 }

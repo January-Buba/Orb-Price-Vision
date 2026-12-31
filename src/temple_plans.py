@@ -76,6 +76,7 @@ def forecast(state,result):
             work["more"][i]=0
             work["snake_tip"]=i
         work["lit"]=[]
+        work.pop("selected_card",None)
         work["hand"]=hand
         result=strategy.route(work)
         stages.append(result)

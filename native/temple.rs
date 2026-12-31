@@ -277,8 +277,14 @@ impl Rules {
         if b[i] != 0 || r.once && b.contains(&k) {
             return false;
         }
+        // An upgrade relationship with a barracks does not by itself
+        // supply an entrance to the Prosthetics Lab.
+        if r.id=="synthflesh" {
+            return self.near[i].iter().any(|&(j,_)| v.inside[j] &&
+                (b[j]==self.path || self.name(b[j])=="surgeon"));
+        }
         if r.free {
-            return self.open.is_empty() || self.open.contains(&i);
+            return true;
         }
         self.near[i].iter().any(|&(j, d)| {
             v.inside[j]
@@ -305,6 +311,7 @@ impl Rules {
         if room.free {return "unlit";}
         if !self.near[i].iter().any(|&(j,_)|v.inside[j]) {return "isolated";}
         let road=self.near[i].iter().any(|&(j,_)|v.inside[j] && v.a.b[j]==self.path);
+        if room.id=="synthflesh" {return "lab_access";}
         if room.id=="generator" || c.k==self.path {
             return if !road {"road"} else if c.k==self.path {"orientation"} else {"outlet"};
         }
@@ -654,6 +661,9 @@ pub fn plan(s: &Value) -> Value {
         })
         .filter(|c| c.k > 0)
         .collect();
+    let selected=s["selected_card"].as_u64().map(|n|n as usize)
+        .or_else(|| if hand.len()==1 && !r.open.is_empty(){Some(hand[0].n)}else{None})
+        .filter(|&n|hand.iter().any(|c|c.n==n));
     let prior=s["snake_tip"].as_u64().filter(|&i|i<81).map(|i|i as usize);
     // Keep existing scanned/saved routes intact. Only restrict a new chain.
     let opening=r.goal=="snake" && !SNAKE_STARTS.iter().any(|&j| v.inside[j]);
@@ -679,7 +689,14 @@ pub fn plan(s: &Value) -> Value {
                 let rest: Vec<_> = left.iter().copied().filter(|x| x.n != c.n).collect();
                 let mut spots = vec![];
                 for i in 0..81 {
-                    if r.fits(w, i, c) {
+                    // The live placement mask only applies to this card on
+                    // this board. Never transfer it to a different card.
+                    let chosen=depth==0 && selected==Some(c.n);
+                    if chosen && !r.open.contains(&i) {
+                        if w.a.b[i]==0 {blocked[c.n][i]="unlit";}
+                        continue;
+                    }
+                    if r.fits(w, i, c) || (chosen && w.a.b[i]==0 && r.name(c.k)=="synthflesh") {
                         let after = r.put(w, c, i);
                         if !r.r[c.k].free && !after.inside[i] {continue;}
                         if r.goal=="snake" {
@@ -719,6 +736,7 @@ pub fn plan(s: &Value) -> Value {
                         choices[c.n].push(json!({"lost":lost,"joins":joins,"i":i,"tier":after.t[*i],"ups":ups,"score":score,"after":r.bonus(after),"connected":after.inside[*i],"lit":after.lit[*i]}));
                     }
                 }
+                if depth==0 && selected.is_some_and(|n|n!=c.n) {continue;}
                 let mut accepted=0;
                 for (gain, i, after) in spots {
                     if r.goal=="snake" && gain<0. {continue;}
@@ -791,7 +809,7 @@ pub fn plan(s: &Value) -> Value {
             break;
         }
         let mut index = 0;
-        if matches!(r.goal.as_str(), "rush" | "vaults") {
+        if !(steps.is_empty() && selected.is_some()) && matches!(r.goal.as_str(), "rush" | "vaults") {
             if let Some(g) = goal {
                 let mut gap = w.gap[g];
                 for (n, &(c, i)) in best.iter().enumerate() {
@@ -810,7 +828,8 @@ pub fn plan(s: &Value) -> Value {
                 }
             }
         }
-        if !r.fits(&w, best[index].1, best[index].0) {
+        let confirmed=steps.is_empty() && selected==Some(best[index].0.n) && r.open.contains(&best[index].1);
+        if !confirmed && !r.fits(&w, best[index].1, best[index].0) {
             let Some(n) = best.iter().position(|&(c, i)| r.fits(&w, i, c)) else {
                 break;
             };
