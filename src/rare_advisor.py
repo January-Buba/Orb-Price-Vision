@@ -46,7 +46,7 @@ def guidance(rows,rates):
     units={p.split()[1] for _,p in offers}
     if len(units) == 1:
         unit = next(iter(units))
-        rates = {"chaos": 1, "exalted": 1}
+        rates = {"chaos": 1, "exalted": 1,unit:1}
     else:
         unit = "div"
         for currency in units - {"div"}:
@@ -68,7 +68,8 @@ def price_side(quote, band, unit, rates):
         value = float(amount)
     elif unit == "div":
         try:
-            value = trade.estimate([quote.price], rates, {})[0]
+            value = (float(amount)/rates[currency] if currency in rates and rates[currency]>0
+                     else trade.estimate([quote.price], rates, {})[0])
         except ValueError:
             return 0
     else:

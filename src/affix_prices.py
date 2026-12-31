@@ -176,7 +176,16 @@ def recommend(item,evidence):
             key="pseudo.pseudo_total_resistance"
         score=(ratio>=1.15,ratio if ratio>=1.15 else 1,trade.priority(item,m))
         ranked[key]=max(score,ranked.get(key,score))
-    chosen=sorted(ranked,key=ranked.get,reverse=True)[:3]
+    if trade.category(item)=="armour.boots" and combine:
+        # Keep chaos separate: a high fire roll does not replace chaos resistance.
+        elemental=[k for k in mods if k.partition("stat_")[2] in trade.ELEMENTS]
+        chaos="explicit.stat_2923486259"
+        if len(elemental)>=2 and chaos in mods:
+            total=ranked.pop("pseudo.pseudo_total_resistance",None)
+            if total:
+                ranked["pseudo.pseudo_total_elemental_resistance"]=total
+                ranked[chaos]=(False,1,trade.priority(item,mods[chaos]))
+    chosen=sorted(ranked,key=ranked.get,reverse=True)[:4 if trade.category(item)=="armour.boots" else 3]
     return set(chosen)
 
 

@@ -66,7 +66,7 @@ def market_review(quotes,rates=None):
     from trade_search import MarketRange
     import strategy
     rates=rates or {}
-    exchange={"div":1,"ex":rates.get("exalted"),"chaos":rates.get("chaos")}
+    exchange={**rates,"div":1,"ex":rates.get("exalted"),"chaos":rates.get("chaos")}
     units={q.price.split()[1] for q in quotes}
     convert=len(units)>1 and all(type(exchange.get(k)) in (int,float) and
                                    math.isfinite(exchange[k]) and exchange[k]>0 for k in units)

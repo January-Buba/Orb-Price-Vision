@@ -12,8 +12,31 @@ from price_sources import tls_context
 from trade_search import search_query
 
 HOST="www.pathofexile.com"
-AGENT="OrbPriceVision/3.4.0 (github.com/January-Buba/Orb-Price-Vision)"
+AGENT="OrbPriceVision/3.4.1 (github.com/January-Buba/Orb-Price-Vision)"
 CURRENCIES={"divine":"div","chaos":"chaos","exalted":"ex","exalt":"ex"}
+# Trade API ids, not poe.ninja slugs. Keep the original asking unit in the table.
+EXCHANGE_UNITS={
+    "alch":"Orb of Alchemy", "chance":"Orb of Chance", "regal":"Regal Orb",
+    "vaal":"Vaal Orb", "annul":"Orb of Annulment", "transmute":"Orb of Transmutation",
+    "aug":"Orb of Augmentation", "gcp":"Gemcutter's Prism", "mirror":"Mirror of Kalandra",
+    "artificers":"Artificer's Orb", "whetstone":"Blacksmith's Whetstone",
+    "armourers":"Armourer's Scrap", "wisdom":"Scroll of Wisdom",
+    "greater-exalted":"Greater Exalted Orb", "perfect-exalted":"Perfect Exalted Orb",
+    "greater-chaos":"Greater Chaos Orb", "perfect-chaos":"Perfect Chaos Orb",
+    "lesser-jewellers":"Lesser Jeweller's Orb", "greater-jewellers":"Greater Jeweller's Orb",
+    "perfect-jewellers":"Perfect Jeweller's Orb",
+}
+CURRENCIES.update({k:k for k in EXCHANGE_UNITS})
+
+def market_rates(prices):
+    if not prices:return {}
+    rates=dict(prices.rates)
+    for code,name in EXCHANGE_UNITS.items():
+        value=prices.lookup(name)
+        if type(value) in (float,int) and math.isfinite(value) and value>0:
+            rates[code]=1/value
+    return rates
+
 TOKEN=re.compile(r"[A-Za-z0-9_-]{1,2048}={0,2}")
 
 
@@ -242,6 +265,7 @@ class PublicTrade:
             query=search_query(item,minimums,exact,**options)
         except ValueError:
             raise Unavailable("filters") from None
+        query.setdefault("stats",[{"type":"and","filters":[]}])
         query["filters"].setdefault("trade_filters",{"filters":{}})["filters"]["collapse"]={"option":"true"}
         body=json.dumps({"query":query,"sort":{"price":"asc"}},separators=(",",":")).encode()
         key=(league,body)

@@ -2010,7 +2010,8 @@ class Overlay:
             return
         from price_sources import exchange_gem
         lineage=exchange_gem(item,getattr(self.ninja,"_cache",None))
-        equipment=item.rarity in ("Rare","Magic","Unique") or (
+        from trade_search import category
+        equipment=(item.rarity=="Normal" and category(item) and item.item_level is not None and before is not None) or item.rarity in ("Rare","Magic","Unique") or (
             item.rarity=="Gem" and not lineage and not item.base_type.startswith("Uncut "))
         if item.rarity=="Unique" and item.unidentified:
             from trade_hud import TradeHUD

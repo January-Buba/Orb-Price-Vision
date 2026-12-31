@@ -669,7 +669,7 @@ if __name__=="__main__":
                     import preview_desktop
                     try:
                         app.preview=preview_desktop.Preview(app)
-                        app.win.title("Orb Price Vision   ·   3.4.0")
+                        app.win.title("Orb Price Vision   ·   3.4.1")
                     except OSError:
                         logging.exception("Cannot launch desktop")
                         app.restore()

@@ -201,7 +201,7 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     def texts(canvas):
         return {canvas.itemcget(i,"text") for i in canvas.find_all() if canvas.type(i)=="text"}
     assert {"Минимум","Оценка · медиана","Средняя"} <= texts(canvases[0])
-    assert {"Продавец","Цена"} <= texts(canvases[1])
+    assert {"Продавец","Цена ↑"} <= texts(canvases[1])
     assert len(view.batch)==1 and view.batch[0].price=="10 chaos"
     def click(text):
         for frame in view.parent.winfo_children():
@@ -211,6 +211,10 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
                     app.root.update()
                     return
         raise AssertionError(text)
+    assert not view.exact
+    click("Свернуть")
+    assert view.collapsed and view.results.winfo_children()
+    click("Развернуть")
     click(view.t("Мини","Mini"))
     assert view.mini
     click(view.t("Полный","Full"))
@@ -246,7 +250,7 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     click("В сети")
     assert view.options["status"]=="online"
     view.reset()
-    assert not view.simulated and not view.overrides and not view.options
+    assert not view.simulated and not view.overrides and view.options=={"corrupted":False}
     view.detail(sample_quote)
     click("‹ Лоты")
     view.percent.set(80)
@@ -405,6 +409,7 @@ with patch.object(live_scan,"game_rect",return_value=area),patch.object(army_fie
     assert not app.labels.win.winfo_viewable()
     import temple,strategy
     state=temple.empty()
+    state["board"][49]="architect"
     state["spots"]=[(.4,.6)]*81
     state["hand"]=[{"k":"path"}]
     with patch.object(strategy,"scan",return_value=state):

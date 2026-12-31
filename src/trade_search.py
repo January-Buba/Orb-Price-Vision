@@ -38,6 +38,16 @@ KINDS={
     "armour.quiver":"quivers|quiver|колчаны",
     "weapon.bow":"bows|bow|луки",
     "weapon.wand":"wands|wand|жезлы",
+    "weapon.flail":"flails|цепы",
+    "weapon.talisman":"talismans|талисманы",
+    "weapon.dagger":"daggers|кинжалы",
+    "weapon.claw":"claws|когти",
+    "weapon.onesword":"one hand swords|одноручные мечи",
+    "weapon.twosword":"two hand swords|двуручные мечи",
+    "weapon.oneaxe":"one hand axes|одноручные топоры",
+    "weapon.twoaxe":"two hand axes|двуручные топоры",
+    "armour.targe":"targes|тарчи",
+    "armour.crestshield":"crest shields|гербовые щиты",
     "weapon.staff":"staves|staff|посохи",
 }
 CLASSES={word:key for key,words in KINDS.items() for word in words.split("|")}
@@ -278,6 +288,36 @@ def details(item):
     return filters
 
 
+@lru_cache(maxsize=1)
+def _magic_names():
+    catalog=defaultdict(set)
+    for (kind,ru),names in lexicon.reverse.items():
+        if kind!="ITEM":continue
+        catalog[ru].update(names)
+        for name in names:catalog[lexicon.fold(name)].add(name)
+    return catalog
+
+
+def market_base(item):
+    if item.rarity!="Magic":return base(item)
+    # Never submit the generated name of a magic item as a base type.
+    words=lexicon.fold(item.base_type).split()
+    if not 1<=len(words)<=20:return ""
+    catalog=_magic_names()
+    for length in range(len(words),0,-1):
+        if length==1 and len(words)>1:break
+        matches=set()
+        for start in range(len(words)-length+1):
+            matches.update(catalog.get(" ".join(words[start:start+length]),()))
+        if matches:return next(iter(matches)) if len(matches)==1 else ""
+    return ""
+
+
+def exact_base(item,profile="quick"):
+    return bool(market_base(item)) and (profile=="exact" or item.rarity in ("Unique","Gem","Normal")
+        or category(item) in (None,"flask.charm","map.tablet"))
+
+
 def search_query(item,minimums,exact=True,*,maximums=None,status="securable",indexed=None,
                  corrupted=None,ilvl=None,quality=None,runes=None,price_min=None,price_max=None,currency=None):
     known={m.key for m in filters_for(item) if m.key}
@@ -286,9 +326,12 @@ def search_query(item,minimums,exact=True,*,maximums=None,status="securable",ind
         raise ValueError("filters")
     if indexed not in (None,"1day","3days","1week","2weeks","1month") or currency not in (None,"divine","chaos","exalted"):
         raise ValueError("trade")
-    if not minimums.keys()<=known or item.rarity not in ("Rare","Magic","Unique","Gem") or item.unidentified:
+    if not minimums.keys()<=known or item.rarity not in ("Normal","Rare","Magic","Unique","Gem") or item.unidentified:
         raise ValueError("item")
-    filters={"rarity":{"option":item.rarity.lower()}}
+    rarity=item.rarity.lower()
+    if not exact and rarity in ("rare","magic") and not (category(item)=="jewel" and rarity=="magic"):
+        rarity="nonunique"
+    filters={"rarity":{"option":rarity}}
     query={"status":{"option":status},"filters":{"type_filters":{"filters":filters}}}
     if item.rarity in ("Unique","Gem"):
         query["filters"]["misc_filters"]={"filters":details(item)}
@@ -301,8 +344,8 @@ def search_query(item,minimums,exact=True,*,maximums=None,status="securable",ind
         exact=True
         if not base(item):
             raise ValueError("base")
-    if exact and base(item):
-        query["type"]=base(item)
+    if exact and market_base(item):
+        query["type"]=market_base(item)
     elif category(item):
         filters["category"]={"option":category(item)}
     else:
@@ -355,7 +398,8 @@ def search_url(league,item,minimums,exact=True,**options):
 
 def offer(text):
     item=parse_item(text)
-    if not item or item.unidentified or item.rarity not in ("Rare","Magic","Unique","Gem"):
+    ordinary=item and item.rarity=="Normal" and category(item) and item.item_level is not None
+    if not item or item.unidentified or not ordinary and item.rarity not in ("Rare","Magic","Unique","Gem"):
         raise ValueError("item")
     match=re.search(r"(?im)^(?:Note: |Price: )?(?:~(?:price|b/o) )?(\d+(?:[.,]\d+)?)\s+(divine|div|chaos|exalted|ex)\s*$",
                     lexicon.normalize_clipboard(text))
@@ -494,7 +538,14 @@ def market_range(offers,rates,units,*,trim_summary=False):
     anonymous=False
     for i,(item,price) in enumerate(offers):
         try:
-            value=estimate([price],rates,units)[0]
+            amount,unit=price.split()
+            if unit in rates and unit not in ("chaos","div","ex","exalted","divine"):
+                rate=rates[unit]
+                if not rate or rate<=0 or not math.isfinite(rate):continue
+                value=float(amount)/rate
+                if not math.isfinite(value) or value<=0:continue
+            else:
+                value=estimate([price],rates,units)[0]
         except ValueError:
             continue
         seller=item.listing_seller
