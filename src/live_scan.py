@@ -410,6 +410,8 @@ class LiveScan:
             self.monitor=None
         self.knob.hide()
         if self.shown is not None:
+            if self.shown[0]=="temple" and getattr(getattr(self.app,"labels",None),"strategy_bar",None):
+                self.app.labels.hide()
             self.view.hide()
             self.shown=None
 
@@ -573,8 +575,8 @@ class LiveScan:
                     if not app.cfg.get("auto_temple") or self.temple_muted:return
                     import temple
                     self.temple_due=time.monotonic()+1.25
-                    if self.shown!=result:
-                        self.clear()
+                    if self.shown!=result or not self.view.win or not self.view.win.winfo_viewable():
+                        if self.shown and self.shown[0]!="temple":self.clear()
                         _,state,plan=result
                         temple.sync_scan(app,state,plan)
                         self.view.table=None

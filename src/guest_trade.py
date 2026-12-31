@@ -12,7 +12,7 @@ from price_sources import tls_context
 from trade_search import search_query
 
 HOST="www.pathofexile.com"
-AGENT="OrbPriceVision/3.4.1 (github.com/January-Buba/Orb-Price-Vision)"
+AGENT="OrbPriceVision/3.4.2 (github.com/January-Buba/Orb-Price-Vision)"
 CURRENCIES={"divine":"div","chaos":"chaos","exalted":"ex","exalt":"ex"}
 # Trade API ids, not poe.ninja slugs. Keep the original asking unit in the table.
 EXCHANGE_UNITS={

@@ -362,10 +362,33 @@ def draw(app,area,s,result,view=None):
     def tag(x,y,text,color,anchor="center"):
         theme.hud_badge(c,x,y,text,color,18,anchor,scale)
     left=w-round(410*scale)
-    tag(left,26*scale,objective(app.tr,s,result),theme.ACCENT,"w")
-    if s["unclear"] or s["unsure"]:
+    uncertain=bool(s["unclear"] or s["unsure"])
+    # Room recognition is useful even when there is no safe placement.
+    for i,k in enumerate(s["board"]):
+        if not k or k=="path" or i in s["unclear"]:continue
+        px,py=s["spots"][i]
+        tier=s["tier"][i]
+        suffix=" "+TIERS[tier] if 0<tier<len(TIERS) else ""
+        theme.hud_badge(c,px*w,py*h+32*scale,cell(i)+suffix,theme.SOFT,13,"center",scale)
+    for i in s["unclear"]:
+        px,py=s["spots"][i]
+        tag(px*w,py*h,cell(i)+" ?",theme.VIOLET)
+    planned=set() if uncertain else {step["n"] for step in result["steps"]}
+    unused=[(i,card) for i,card in enumerate(s["hand"]) if i not in planned]
+    if unused:
+        top=round(h*.41)
+        tag(left,top,app.tr("Карты в руке","Cards in hand") if not planned else
+            app.tr("Вне маршрута","Outside route"),theme.SOFT,"w")
+        for j,(i,card) in enumerate(unused,1):
+            cy=top+j*43*scale
+            symbol(c,left+13*scale,cy,card["k"],round(36*scale),card.get("exits",15))
+            prefix="" if s["unsure"] else f"№{i+1}   "
+            tag(left+42*scale,cy,prefix+name(app.tr,card["k"]),theme.INK,"w")
+    if uncertain:
+        tag(left,26*scale,app.tr("Храм · неполный скан","Temple · partial scan"),theme.VIOLET,"w")
         tag(left,76*scale,app.tr("Проверьте распознавание в Храме","Check recognition in Temple"),theme.VIOLET,"w")
         return
+    tag(left,26*scale,objective(app.tr,s,result),theme.ACCENT,"w")
     tag(left,(33+43*(len(result["steps"])+3))*scale,efficiency(app.tr,result["before"],result["after"]),theme.MINT,"w")
     if result["steps"]:
         tag(left,(33+43*(len(result["steps"])+1))*scale,reason(app.tr,result["steps"][0],s.get("goal","rush")),theme.VIOLET,"w")

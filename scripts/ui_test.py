@@ -223,12 +223,10 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     click(view.t("‹ Рынок","‹ Market"))
     captions={child["text"] for frame in view.parent.winfo_children() for child in frame.winfo_children()
               if isinstance(child,tk.Label)}
-    assert {"Анализ редкого предмета","Потенциал свойств","История цен","Условия поиска","Разбор цены"}<=captions
-    view.viewport.event_generate("<MouseWheel>",delta=-120,x=10,y=10,rootx=view.viewport.winfo_rootx()+10,rooty=view.viewport.winfo_rooty()+10)
-    app.root.update()
-    assert view.viewport.yview()[0]>0,(view.viewport.yview(),view.viewport.bbox("all"),view.viewport.bindtags(),app.root.bind("<MouseWheel>"))
-    click(view.t("24 ч","24h"))
-    assert any(isinstance(w,tk.Canvas) for w in view.parent.winfo_children())
+    assert not {"Анализ редкого предмета","Потенциал свойств","История цен","Условия поиска","Разбор цены"} & captions
+    assert view.parent.winfo_children()[-1]==view.results
+    click("⋯")
+    click("‹ Рынок")
     assert lookup.call_count==1
     def toggle_stat():
         stat=next(w for row in view.parent.winfo_children() for w in row.winfo_children()
@@ -243,7 +241,19 @@ with patch.object(app.root,"clipboard_get",return_value=own),patch("guest_trade.
     for key in ("1","2","0","Готово"):
         click(key)
     assert view.overrides["explicit.stat_3299347043"]==(90,120)
-    click("100")
+    def stat_button(text):
+        return next(w for row in view.parent.winfo_children() for w in row.winfo_children()
+                    if isinstance(w,tk.Button) and w.cget("text")==text)
+    stat_button("≤ 120").event_generate("<Button-3>")
+    app.root.update()
+    assert view.overrides["explicit.stat_3299347043"]==(90,None)
+    stat_button("≥ 90").event_generate("<MouseWheel>",delta=120)
+    app.root.update()
+    assert view.overrides["explicit.stat_3299347043"]==(91,None)
+    stat=next(w for row in view.parent.winfo_children() for w in row.winfo_children()
+              if isinstance(w,tk.Label) and w.cget("cursor")=="hand2")
+    stat.event_generate("<Button-3>")
+    app.root.update()
     for key in ("1","5","0","Готово"):
         click(key)
     assert view.simulated["explicit.stat_3299347043"]==150
@@ -436,6 +446,32 @@ with patch.object(live_scan,"game_rect",return_value=area),patch.object(army_fie
         assert not hasattr(app,"temple_seen") and not app.temple_draft["hand"]
         assert app.temple_draft["board"]==temple.empty()["board"]
         assert not app.labels.win.winfo_viewable()
+    # Hand back to automatic detection after a manual request. No stale army timeout.
+    app.live=live_scan.LiveScan(app)
+    app.cfg["auto_temple"]=True
+    state["hand"]=[{"k":"path"},{"k":"generator"}]
+    state["unclear"]=[11]
+    with patch.object(strategy,"scan",return_value=state):
+        app._action_handlers()["hotkey_temple"]()
+        app.root.after(200,wait_scan)
+        app.root.mainloop()
+        app.root.update()
+        assert app._army_job is None and app.live.shown[0]=="temple"
+        visible=texts(app.live.view.canvas)
+        assert "C2 ?" in visible and "E6" in visible and any("Генератор" in text for text in visible),visible
+        assert not any("E8" in text for text in visible)
+        app.live.view.hide()
+        app.live.pending.put((app.live.epoch,app.live.shown))
+        app.root.after_cancel(app.live.token)
+        app.live.tick()
+        app.root.update()
+        assert app.live.view.win.winfo_viewable()
+        app.live.pending.put((app.live.epoch,None))
+        app.root.after_cancel(app.live.token)
+        app.live.tick()
+        assert not app.live.view.win.winfo_viewable() and not app.labels.strategy_bar
+    app.live.stop()
+    del app.live
 app.game_active=lambda:False
 print("Army and Temple overlays OK")
 for factor in (1,1.25,1.5,1.75,2):

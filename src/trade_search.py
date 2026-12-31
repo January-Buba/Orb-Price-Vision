@@ -179,7 +179,7 @@ def modifiers(item,advanced=False):
                 result.append(Mod(raw))
                 continue
             seen.add(key)
-            rolls=re.findall(r"(\d+(?:\.\d+)?)\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)",raw)
+            rolls=re.findall(r"(\d+(?:\.\d+)?)\((\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\)",raw.replace(",","."))
             maximum=len(rolls)==len(values) and all(float(lo)<=float(v)==float(hi) for v,lo,hi in rolls)
             ceiling=sum(float(hi) for _,_,hi in rolls)/len(rolls) if len(rolls)==len(values) and all(
                 float(lo)<=float(v)<=float(hi)<=1e7 for v,lo,hi in rolls) else None

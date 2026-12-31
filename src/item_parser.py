@@ -96,7 +96,7 @@ def _clean_mod(line: str) -> str:
     line = re.sub(r"\s*\((implicit|enchant|fractured|crafted|desecrated|rune|собственное|зачарование|расколотое|руна|создано|осквернённое|оскверненное)\)\s*$",
                   "", line, flags=re.I)
     # Advanced mod descriptions add roll ranges in parentheses: "+35(30-40)% ..."
-    line = re.sub(r"(\d)\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)", r"\1", line)
+    line = re.sub(r"(\d)\(\d+(?:[.,]\d+)?-\d+(?:[.,]\d+)?\)", r"\1", line)
     return line.strip()
 
 

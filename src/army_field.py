@@ -485,6 +485,19 @@ def request(app,temple_mode=False):
             app.temple_draft=copy_state=copy.deepcopy(teams)
             update=getattr(app,"update_temple",None)
             if update:update(copy_state,order)
+            if app.cfg.get("auto_temple") and hasattr(app,"live"):
+                # Hand a successful manual scan back to the periodic scanner.
+                # Otherwise the 30s army timeout hides the board and mutes rescans.
+                live=app.live
+                live.area=area
+                live.temple_muted=False
+                live.temple_due=time.monotonic()+1.25
+                live.view.table=None
+                temple.draw(app,area,teams,order,live.view)
+                live.shown=("temple",teams,order)
+                app._army_job=app._temple_job=None
+                controls(app,area,True,teams,stats)
+                return
             temple.draw(app,area,teams,order)
         else:
             app.last_deployment=(teams,order,stats)

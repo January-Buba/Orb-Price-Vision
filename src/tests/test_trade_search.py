@@ -231,3 +231,14 @@ Item Level: 80
 30% increased Movement Speed""")
     for mode in ("quick","broad"):
         assert "explicit.stat_2250533757" in trade.profile(item,mode)[0]
+
+
+def test_ru_decimal_roll_and_unique_slider():
+    from trade_hud import roll_range
+    line="+99,5(90,5-100,5) к максимуму здоровья"
+    assert roll_range(line)==(90.5,100.5)
+    assert roll_range("5(6-7)") is None
+    assert roll_range("2(1-5) - 7(6-8)") is None
+    item=trade.offer(RU.replace("+100(95-110) к максимуму здоровья",line))[0]
+    mod=next(m for m in trade.filters_for(item) if m.key=="explicit.stat_3299347043")
+    assert mod.value==99.5 and mod.ceiling==100.5
